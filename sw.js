@@ -11,7 +11,7 @@
 //   4. Ausliefern: die reparierte Version übernimmt nach vollständigem Precache von selbst.
 //   5. Mit der nächsten Version URGENT wieder auf false.
 //   Zweite Rückfallebene: ein Abschalt-Worker (ein sw.js, das alle Caches löscht und sich abmeldet).
-const VERSION = 'ttg-v62';
+const VERSION = 'ttg-v63';
 const URGENT = false;
 // Fassung wie in src/supabase.js:1 — wer sie hebt, hebt den Namen (tests/unit/sw.test.mjs prüft das)
 const EXT = 'ttg-ext-supabase-2.118.0';
@@ -50,6 +50,7 @@ const SHELL = [
   './src/views/newpass.js', './src/views/profile.js', './src/views/recap-card.js', './src/views/recap.js', './src/views/register.js', './src/views/result-ui.js',
   './src/views/result.js', './src/views/settings-account.js', './src/views/settings-rules.js', './src/views/settings-table.js', './src/views/settings.js', './src/views/setup.js',
   './src/views/soon.js', './src/views/start.js', './src/views/stats-ui.js', './src/views/welcome.js',
+  './src/views/deck-pick.js', // Deck-Auswahlliste im Setup
   './src/decks/bracket.js', './src/decks/cards.js', './src/decks/manabox.js', './src/decks/spellbook.js',
   './src/views/admin.js', './src/zugang/invite.js', './src/zugang/invite-ui.js', './src/zugang/limits.js', './src/zugang/qr.js', './src/zugang/vendor/qrcode-generator.mjs', // P9b Zugang-UI
   './assets/fonts/ko/bangers/bangers-latin-400-normal.woff2', './assets/fonts/ko/bangers/bangers-latin-ext-400-normal.woff2',

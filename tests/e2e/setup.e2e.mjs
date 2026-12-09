@@ -66,7 +66,12 @@ export default async function setupE2e({ browser, base: BASE }) {
   ok('K2 Grund sichtbar (2 Spieler)', (await S.textContent('[data-why]')).includes('2 Spieler brauchen noch ein Deck'), await S.textContent('[data-why]'));
   ok('K2 „+ Commander“ nur für eigenes Konto/Platzhalter', (await S.locator(`.su-row[data-mid="${B}"] .su-addcmd`).count()) === 1
     && (await S.locator(`.su-row[data-mid="${C}"] .su-addcmd`).count()) === 0);
-  await S.click(`.su-row[data-mid="${C}"] [data-act="cycle"]`); // Tim leiht ein Deck
+  await S.click(`.su-row[data-mid="${C}"] [data-act="pick"]`); // Tim leiht ein Deck: Auswahlliste, erstes Leihdeck
+  await S.waitForSelector('.dp-opt');
+  ok('K2 Auswahlliste zeigt Leihdecks mit Besitzer', (await S.locator('.dp .dp-owner').count()) > 0);
+  await S.waitForTimeout(400); // Sheet-Animation abwarten
+  await S.shot('setup-deckwahl');
+  await S.click('.dp-opt[aria-pressed="false"]');
   ok('K2 Leihdeck für C gewählt (Deck von A)', (await S.textContent(`.su-row[data-mid="${C}"] .su-deckbtn`)).includes('Tymna'));
   ok('K2 Einer ohne Deck ⇒ weiter gesperrt', await S.isDisabled(startBtn));
   ok('K2 Grundtext nennt Luka', (await S.textContent('[data-why]')).includes('Luka Test braucht noch ein Deck'), await S.textContent('[data-why]'));

@@ -96,7 +96,8 @@ export default async function revancheE2e({ browser, base: BASE }) {
   await P.shot('p2-v2-setup-revanche');
 
   // ---------------------------------------------------------------- V3 Deck von Jo wechseln, Start ⇒ neues Spiel live, first_seat 0
-  await P.click(`.su-deckbtn[data-act="cycle"][data-mid="${J.id}"]`);
+  await P.click(`.su-deckbtn[data-act="pick"][data-mid="${J.id}"]`);
+  await P.click('.dp-opt[aria-pressed="false"]'); // Auswahlliste: ein anderes Deck
   await P.waitForTimeout(400);
   const d3 = await P.evaluate((key) => JSON.parse(sessionStorage.getItem(key) || 'null'), KEY);
   const joDeck = d3?.deck?.[J.id];

@@ -110,7 +110,7 @@ export default async function tischE2e({ browser, base: BASE }) {
 
   // Drei Spieler: A (eigenes Deck), B (eigenes oder Leihdeck), C (Leihdeck)
   for (const id of [B, C]) if ((await P.getAttribute(`[data-act="member"][data-id="${id}"]`, 'aria-pressed')) !== 'true') await P.click(`[data-act="member"][data-id="${id}"]`);
-  for (const id of [A, B, C]) if ((await P.locator(`.su-row[data-mid="${id}"] .su-deckbtn`).count()) === 0) await P.click(`.su-row[data-mid="${id}"] [data-act="cycle"]`);
+  for (const id of [A, B, C]) if ((await P.locator(`.su-row[data-mid="${id}"] .su-deckbtn`).count()) === 0) { await P.click(`.su-row[data-mid="${id}"] [data-act="pick"]`); await P.click('.dp-opt[aria-pressed="false"]'); }
   ok('Drei Spieler mit Deck ⇒ Start frei', !(await P.isDisabled('[data-act="start"]')), await P.textContent('.su-go'));
 
   // ---------------------------------------------------------------- Kriterium 4: Vibration beim Würfeln
@@ -236,7 +236,8 @@ export default async function tischE2e({ browser, base: BASE }) {
     ok('K8 Start bleibt möglich', !(await P.isDisabled('[data-act="start"]')) && (await P.locator('[data-why]').count()) === 0);
     await P.evaluate(() => document.querySelector('[data-bracket-hint]')?.scrollIntoView({ block: 'center' }));
     await P.shot('p7-setup-bracket-hinweis');
-    await P.click(`.su-row[data-mid="${B}"] [data-act="cycle"]`); // anderes Deck ⇒ kein Hinweis mehr (Risiko 4)
+    await P.click(`.su-row[data-mid="${B}"] [data-act="pick"]`); // anderes Deck ⇒ kein Hinweis mehr (Risiko 4)
+    await P.click('.dp-opt[aria-pressed="false"]');
     const deckB = await P.textContent(`.su-row[data-mid="${B}"] .su-deckbtn`);
     const still = await P.locator('[data-bracket-hint]').count();
     const idB = await P.evaluate(([g, b]) => JSON.parse(sessionStorage.getItem(`ttg.setup.${g}`))?.deck?.[b], [gid, B]);

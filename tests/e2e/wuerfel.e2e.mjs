@@ -95,7 +95,7 @@ export default async function diceE2e({ browser, base: BASE }) {
   for (const id of [A, C, J]) await sel(id, false); // feste Sitzordnung: B, A, C, Jo
   await sel(B, true);
   for (const id of [A, C, J]) await sel(id, true);
-  for (const id of [C, J]) if ((await S.locator(`.su-row[data-mid="${id}"] .su-deckbtn`).count()) === 0) await S.click(`.su-row[data-mid="${id}"] .su-borrow`);
+  for (const id of [C, J]) if ((await S.locator(`.su-row[data-mid="${id}"] .su-deckbtn`).count()) === 0) { await S.click(`.su-row[data-mid="${id}"] .su-borrow`); await S.click('.dp-opt[aria-pressed="false"]'); }
   const order = await S.$$eval('.su-row', (rs) => rs.map((r) => r.dataset.mid));
   ok('Würfel: Sitzordnung B, A, C, Jo', JSON.stringify(order) === JSON.stringify([B, A, C, J]), JSON.stringify(order));
   ok('Würfel: Start möglich (alle mit Deck)', !(await S.isDisabled('[data-act="start"]')));

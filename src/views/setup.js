@@ -1,6 +1,6 @@
 // Setup „Neues Spiel“ (Spec P7, HANDOFF 5.3, Mockup P2 Bildschirme 1 + 2):
 // Spieler 2–6, Sitzordnung mit Mini-Vorschau (zwei Plätze tauschen), Deck je Spieler
-// (eigene zuerst, dann Leihdecks), Feldfarbe-Sheet, Startspieler, Startleben, Start.
+// (Auswahlliste deck-pick.js: eigene zuerst, dann Leihdecks je Besitzer), Feldfarbe-Sheet, Startspieler, Startleben, Start.
 // Der Entwurf liegt in sessionStorage (src/lib/setup-draft.js, je Gruppe) und übersteht den Umweg über
 // „+ Spieler“ (#/spieler-neu?zurueck=setup) und „+ Commander“ (#/deck-neu/<id>?zurueck=setup).
 // P7 (Welle ttg-live-feinschliff-decks): Startleben und Tischlayout kommen aus den Spiel-Standards (src/lib/prefs.js);
@@ -26,6 +26,7 @@ import { bracketHint } from './bracket-hint.js';
 import { getPrefs } from '../lib/prefs.js';
 import { readDraft, writeDraft, clearDraft, rematchLoss } from '../lib/setup-draft.js';
 import { cardImages, preloadCardImages } from '../lib/card-images.js';
+import { deckGroups, openDeckPicker } from './deck-pick.js';
 
 const MAX = 6;
 const LIVES = [20, 25, 30, 40];
@@ -50,8 +51,8 @@ export default async function setup(el, { isStale }) {
   const decks = new Map(decksRaw.map((d) => [d.id, d]));
   const ownerOf = (d) => members.find((m) => (m.profile_id ? d.owner_profile_id === m.profile_id : d.owner_member_id === m.id))?.id || null;
   const ownDecks = (mid) => decksRaw.filter((d) => ownerOf(d) === mid);
-  /** Eigene Decks zuerst (neueste oben), danach die Decks der anderen in Mitglieder-Reihenfolge. */
-  const deckCycle = (mid) => [...ownDecks(mid), ...members.filter((m) => m.id !== mid).flatMap((m) => ownDecks(m.id))];
+  /** Auswahlliste: eigene Decks zuerst (neueste oben), danach die Decks der anderen in Mitglieder-Reihenfolge. */
+  const pickGroups = (mid) => deckGroups(mid, members, ownDecks);
   const canAddDeck = (mid) => mid === me || !byId.get(mid)?.profile_id;
   const name = (mid) => memberName(byId.get(mid) || {}) || '?';
 
@@ -145,17 +146,17 @@ export default async function setup(el, { isStale }) {
     let deckUi;
     if (d) {
       deckUi = html`<button type="button" class="su-swatch-btn" data-act="color" data-mid="${id}" aria-label="${t('setup.colorFor', { name: name(id) })}">${swatchHtml(d)}</button>
-        <button type="button" class="su-deckbtn" data-act="cycle" data-mid="${id}" aria-label="${t('setup.changeDeck', { name: name(id) })}">
+        <button type="button" class="su-deckbtn" data-act="pick" data-mid="${id}" aria-haspopup="dialog" aria-label="${t('setup.changeDeck', { name: name(id) })}">
           <span class="thumb" style="${d.image_url ? `--img:${cssUrl(d.image_url)}` : ''}"></span>
           <span class="t"><span>${d.short_name || d.commander_name}</span><span class="pips">${d.color_identity?.length
             ? d.color_identity.map((c) => html`<i class="pip ${c}"></i>`) : html`<i class="pip" style="background:${COLORLESS}"></i>`}</span></span>
           ${icon('chevDown', 16)}</button>`;
     } else {
-      const canBorrow = deckCycle(id).length > 0;
+      const canBorrow = pickGroups(id).length > 0;
       deckUi = html`${canAddDeck(id)
         ? html`<a class="su-addcmd" href="#/deck-neu/${id}?zurueck=setup" data-act="detour">${icon('plus', 16)}${t('setup.commander')}</a>`
         : html`<span class="su-nodeck">${t('setup.noDeckYet')}</span>`}
-        ${canBorrow ? html`<button type="button" class="su-borrow" data-act="cycle" data-mid="${id}" aria-label="${t('setup.borrow')}" title="${t('setup.borrow')}">${icon('arrowsLeftRight', 18)}</button>` : ''}`;
+        ${canBorrow ? html`<button type="button" class="su-borrow" data-act="pick" data-mid="${id}" aria-haspopup="dialog" aria-label="${t('setup.borrow')}" title="${t('setup.borrow')}">${icon('arrowsLeftRight', 18)}</button>` : ''}`;
     }
     return html`<div class="su-row" data-mid="${id}"><span class="seat">${i + 1}</span>
       <span class="who"><b>${name(id)}</b>${startsHere ? html`<small>${icon('diceFive', 13)}${t('setup.starts')}</small>` : ''}</span>${deckUi}</div>`;
@@ -237,12 +238,8 @@ export default async function setup(el, { isStale }) {
       if (s.swap == null) s.swap = i;
       else if (s.swap === i) s.swap = null;
       else { [s.sel[s.swap], s.sel[i]] = [s.sel[i], s.sel[s.swap]]; s.swap = null; s.start = null; }
-    } else if (act === 'cycle') {
-      const id = b.dataset.mid; const list = deckCycle(id);
-      if (!list.length) return;
-      const at = list.findIndex((d) => d.id === s.deck[id]);
-      s.deck[id] = list[(at + 1) % list.length].id;
-    } else if (act === 'life') { s.life = clampLife(s.life + Number(b.dataset.v)); s.lifeSet = true; }
+    } else if (act === 'pick') { openPick(b.dataset.mid); return; }
+    else if (act === 'life') { s.life = clampLife(s.life + Number(b.dataset.v)); s.lifeSet = true; }
     else if (act === 'lifeset') { s.life = clampLife(b.dataset.v); s.lifeSet = true; }
     else if (act === 'star') { s.star = !s.star; }
     else if (act === 'roll') {
@@ -280,6 +277,21 @@ export default async function setup(el, { isStale }) {
     } catch (ex) {
       s.starting = false; s.error = errText(ex); render();
     }
+  }
+
+  // ---------- Deck-Auswahl (deck-pick.js)
+  function openPick(mid) {
+    const usedBy = new Map();
+    for (const id of s.sel) if (id !== mid && s.deck[id] && !usedBy.has(s.deck[id])) usedBy.set(s.deck[id], name(id));
+    openDeckPicker({
+      playerName: name(mid), groups: pickGroups(mid), current: s.deck[mid] || null, usedBy, nameOf: name,
+      addHref: canAddDeck(mid) ? `#/deck-neu/${mid}?zurueck=setup` : null,
+      onPick: (deckId) => {
+        if (!el.isConnected || !s.sel.includes(mid) || !decks.has(deckId)) return;
+        s.deck[mid] = deckId; s.error = ''; save(); render();
+      },
+      onDetour: save,
+    });
   }
 
   // ---------- Feldfarbe-Sheet (gemeinsam mit dem Lifecounter, siehe openFieldColor unten)
