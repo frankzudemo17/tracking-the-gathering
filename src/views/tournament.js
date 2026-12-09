@@ -1,5 +1,6 @@
 // Turniermodus (T2): Turnierseite #/turnier/<id> (Konzept Bild 6/7). Kopf, bei `done` Siegerehrung, Reiter
 // Tabelle · Baum · Spiele, Leitungs-Knöpfe unten (nur Leitung), Live über store.subscribe solange die Seite offen ist.
+import { sb } from '../supabase.js';
 import { html, mount, on, busy } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
 import { loading, empty } from '../lib/parts.js';
@@ -169,6 +170,7 @@ export default async function tournamentPage(el, { params, isStale }) {
   let stopped = false;
   /** @type {null | (() => void)} */ let unsub = null;
   /** @type {any} */ let timer = null;
+  /** @type {any} */ let joinWatch = null;
   async function reload() {
     try {
       const fresh = await tstore().get(id);
@@ -184,6 +186,7 @@ export default async function tournamentPage(el, { params, isStale }) {
     if (stopped) return;
     stopped = true;
     clearTimeout(timer);
+    clearInterval(joinWatch);
     window.removeEventListener('hashchange', onHash);
     document.removeEventListener('visibilitychange', onVis);
     try { unsub?.(); } catch { /* Kanal schon weg */ }
@@ -194,6 +197,14 @@ export default async function tournamentPage(el, { params, isStale }) {
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVis);
   if (!isStale()) { try { unsub = tstore().subscribe(id, soon); } catch (ex) { console.warn('Turnier-Abo', ex); } }
+  // Was zwischen Laden und Verbinden des Abos geschah, meldet der Kanal nicht: einmal nachladen, sobald er steht
+  // (höchstens 20 s beobachtet; der Kanal gehört dem Store, hier nur gelesen)
+  const joinedAt = Date.now();
+  joinWatch = setInterval(() => {
+    const ch = sb.getChannels().find((c) => String(c.topic).endsWith(`tournament:${id}`));
+    if (stopped || Date.now() - joinedAt > 20000) { clearInterval(joinWatch); return; }
+    if (ch?.state === 'joined') { clearInterval(joinWatch); reload(); }
+  }, 300);
 
   // ---------- Sheets
   function openStart(/** @type {any} */ m) {

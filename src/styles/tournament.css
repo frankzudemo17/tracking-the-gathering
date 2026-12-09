@@ -51,7 +51,7 @@
 .tn-pill:disabled { opacity: .38; cursor: not-allowed; }
 .tn-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sf); }
 .tn-seg button { min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--mu); font: inherit; font-weight: 700; font-size: 14px;
-  cursor: pointer; padding: 0 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  cursor: pointer; padding: 6px; min-width: 0; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; hyphens: auto; }
 .tn-seg button[aria-pressed="true"] { background: var(--act); color: var(--act-ink); }
 .tn-seg button:disabled { opacity: .35; cursor: not-allowed; }
 .tn-rec { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--hi);
@@ -171,9 +171,9 @@ button.tn-m { cursor: pointer; }
 
 /* ---------- Start-Karte „Aktuelles Turnier“ ---------- */
 .tn-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--sf); color: var(--ink); cursor: pointer; }
-.tn-card .hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tn-card .hd { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 2px; min-width: 0; }
 .tn-card .hd b { font-family: var(--f-display); font-size: 17px; letter-spacing: -.02em; white-space: nowrap; }
-.tn-card .hd small { margin-left: auto; color: var(--mu); font-size: 12px; text-align: right; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-card .hd small { flex: 1 0 100%; padding-left: 16px; color: var(--mu); font-size: 12.5px; min-width: 0; }
 .tn-card .lc-livedot { align-self: center; }
 .tn-mrow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 4px 8px; align-items: center; padding: 9px 12px; border-radius: 14px; background: var(--sf2); font-size: 14px; }
 .tn-mrow .a, .tn-mrow .b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
