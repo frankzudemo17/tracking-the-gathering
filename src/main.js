@@ -46,6 +46,13 @@ route('/spiel-neu', v('setup'), { group: true });
 route('/spiel/:id', v('life'), { group: true });
 route('/beitreten', v('join'), { public: true }); // Naht P3: Platzhalter, P6 ersetzt join.js (Live-Beitritt)
 route('/beitreten/:code', v('join'), { public: true });
+// Turniermodus (T2, Welle ttg-turnier): Reiter „Turnier“ auf Spielen (Tab play), Turnierhistorie (Tab history),
+// 1-gegen-1-Zähler ohne Leiste. /turnier/neu und /turnier/spiel/… vor /turnier/:id.
+route('/turnier', v('tournament-hub'), { nav: 'play', group: true });
+route('/turnier/neu', v('tournament-new'), { nav: 'play', group: true });
+route('/turnier/spiel/:matchId', v('tournament-play'), { group: true });
+route('/turnier/:id', v('tournament'), { nav: 'play', group: true });
+route('/historie/turniere', v('tournament-history'), { nav: 'history', group: true });
 
 const NAV = [
   ['start', '#/start', 'home'], ['play', '#/spielen', 'play'], ['history', '#/historie', 'history'],
@@ -177,7 +184,7 @@ async function boot() {
   applyPrefs(null);
   // Tisch-Einstellungen (P7): html[data-motion]/[data-turntime] und Wake Lock auf /spiel/…, je Gerät (src/lib/prefs.js)
   applyDevicePrefs();
-  const awake = keepAwake(() => location.hash.startsWith('#/spiel/'));
+  const awake = keepAwake(() => location.hash.startsWith('#/spiel/') || location.hash.startsWith('#/turnier/spiel/')); // T2: 1-gegen-1-Zähler
   onPrefs((p) => { applyDevicePrefs(p); awake.check(); });
   window.addEventListener('hashchange', awake.check);
   document.addEventListener('visibilitychange', awake.check);

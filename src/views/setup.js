@@ -27,6 +27,7 @@ import { getPrefs } from '../lib/prefs.js';
 import { readDraft, writeDraft, clearDraft, rematchLoss } from '../lib/setup-draft.js';
 import { cardImages, preloadCardImages } from '../lib/card-images.js';
 import { deckGroups, openDeckPicker } from './deck-pick.js';
+import { modeSwitch } from './tournament-ui.js'; // T2: Schalter „Commander | Turnier“
 
 const MAX = 6;
 const LIVES = [20, 25, 30, 40];
@@ -172,6 +173,7 @@ export default async function setup(el, { isStale }) {
     const starterSub = n && s.start == null ? t('setup.startsDefault', { name: name(s.sel[firstSeat()]) }) : '';
     return html`<div class="su">
       <div class="head"><a class="icon-btn" href="#/start" aria-label="${t('common.back')}">${icon('back', 20)}</a><h2 class="su-title">${t('setup.title')}</h2></div>
+      ${location.hash.startsWith('#/spielen') ? modeSwitch('play', 'commander') : ''}
 
       <section class="su-sec"><div class="su-sec-head"><span class="su-eyebrow">${t('setup.who')}</span><span class="su-mu num">${t('setup.count', { n })}</span></div>
         ${chipsHtml()}

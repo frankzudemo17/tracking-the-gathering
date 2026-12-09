@@ -64,8 +64,30 @@ async function membersViaRpc(log) {
   log(`Grundzustand P10 (RPC): ${n.games} Spiele, ${n.rejoined} frühere Zeile(n) zurückgeholt, ${n.restored} wiederhergestellt, ${n.deleted} Zeile(n) gelöscht, ${n.files} Bild(er), ${n.rounds} Runde(n)`);
 }
 
+/**
+ * T2 (Welle ttg-turnier): alle Turniere der Fixture-Gruppe löschen, bevor Mitglieder aufgeräumt werden — sonst
+ * blockiert ein liegengebliebenes laufendes Turnier jeden späteren Lauf (Ein-Turnier-Regel) und Teilnahmen halten
+ * Platzhalter fest. Keine Lösch-Policy auf tournaments ⇒ nur über RPC delete_tournament als Konto A (Admin der Gruppe).
+ */
+export async function tournamentsCleanup(log = () => {}) {
+  const fx = fixtureIds();
+  if (!fx) throw new Abort('Fixture', 'tests/e2e/fixture-ids.json fehlt — node tests/e2e/fixture.mjs --pruefen');
+  const me = await signIn('a');
+  if (me.uid !== fx.a) throw new Abort('Wächter', 'Konto A passt nicht zu fixture-ids.json — nichts gelöscht');
+  const ts = await get('a', `tournaments?select=id,playgroup_id&playgroup_id=eq.${fx.group}`);
+  let n = 0;
+  for (const tr of ts) {
+    if (tr.playgroup_id !== fx.group) throw new Abort('Wächter', 'Turnier außerhalb der Fixture-Gruppe — nichts gelöscht');
+    await rpc('a', 'delete_tournament', { p_t: tr.id });
+    n++;
+  }
+  log(`Grundzustand T2: ${n} Turnier(e) gelöscht`);
+  return n;
+}
+
 /** Grundzustand: nach dem db push zuerst über RPC (K6), dann wie bisher (fixture-api.mjs). Vorher: nur der alte Weg. */
 export async function baseState(opts = {}) {
+  await tournamentsCleanup(opts.log || (() => {}));
   if (await mitgliederLive()) await membersViaRpc(opts.log || (() => {}));
   return baseStateRest(opts);
 }

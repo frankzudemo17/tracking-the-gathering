@@ -10,6 +10,7 @@ import { icon } from '../lib/icons.js';
 import { pathAvatar, empty, viewScope, fromCache, ownNameFits, settled, painter, staleMark, skel } from '../lib/parts.js';
 import { GROUP_MAX_AGE_MS } from '../lib/cache.js';
 import { t, getLang } from '../i18n/index.js';
+import { modeSwitch } from './tournament-ui.js'; // T2: Schalter „Commander | Turnier“
 import { FILTERS, NO_SESSION, readFilter, writeFilter, validFilter, historyEvenings, byId, deckArt, fmtDayLong, num } from './history-ui.js';
 
 const store = () => { try { return sessionStorage; } catch { return null; } };
@@ -113,12 +114,14 @@ export default async function history(el, { isStale, fail }) {
     if (!data) {
       paint(html`
     <h2 class="title-xl">${t('history.title')}</h2>
+    ${modeSwitch('history', 'commander')}
     <div class="hist-filters" role="group" aria-label="${t('history.filterLabel')}">${chips()}</div>
     <div class="hist-skel">${skel.rows(5)}</div>`, { busy: true });
       return;
     }
     paint(html`
     <h2 class="title-xl">${t('history.title')}</h2>
+    ${modeSwitch('history', 'commander')}
     ${hasGames ? html`<div class="hist-filters" role="group" aria-label="${t('history.filterLabel')}">${chips()}</div>` : ''}
     <div class="hist-list" aria-live="polite">${listHtml()}</div>`);
   };
