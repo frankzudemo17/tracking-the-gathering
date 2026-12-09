@@ -14,7 +14,7 @@
 
 /* ---------- Schalter Commander | Turnier (Spielen, Historie) ---------- */
 .tn-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sf); }
-.tn-switch a { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px;
+.tn-switch a { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 10px;
   font-weight: 700; font-size: 14px; color: var(--mu); text-decoration: none; min-width: 0; }
 .tn-switch a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-switch a[aria-pressed="true"] { background: var(--act); color: var(--act-ink); }
@@ -50,7 +50,7 @@
 .tn-pill[aria-pressed="true"] { background: var(--act); color: var(--act-ink); }
 .tn-pill:disabled { opacity: .38; cursor: not-allowed; }
 .tn-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 4px; padding: 4px; border-radius: 14px; background: var(--sf); }
-.tn-seg button { min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--mu); font: inherit; font-weight: 700; font-size: 14px;
+.tn-seg button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--mu); font: inherit; font-weight: 700; font-size: 14px;
   cursor: pointer; padding: 6px; min-width: 0; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; hyphens: auto; }
 .tn-seg button[aria-pressed="true"] { background: var(--act); color: var(--act-ink); }
 .tn-seg button:disabled { opacity: .35; cursor: not-allowed; }
@@ -95,7 +95,7 @@
 .tn-headtxt { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .tn-headtxt small { color: var(--mu); font-size: 13px; }
 .tn-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 14px; background: var(--sf); }
-.tn-tabs button { min-height: 40px; border: 0; border-radius: 10px; background: transparent; color: var(--mu); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.tn-tabs button { min-height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--mu); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
 .tn-tabs button[aria-selected="true"] { background: var(--sf2); color: var(--ink); }
 
 .tn-table { background: var(--sf); border-radius: var(--r-md); padding: 10px 14px 12px; display: grid;
