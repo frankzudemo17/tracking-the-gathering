@@ -138,7 +138,7 @@ export default async function introE2e({ browser, base: BASE }) {
   }
   await A.waitForSelector(`.su-row[data-mid="${MC}"]`);
   // C (ohne eigenes Deck) leiht eins; hätte B wider Erwarten keins, leiht B ebenfalls
-  for (const m of [MC, MB]) if (await A.isDisabled('[data-act="start"]')) await A.click(`.su-row[data-mid="${m}"] [data-act="cycle"]`);
+  for (const m of [MC, MB]) if (await A.isDisabled('[data-act="start"]')) { await A.click(`.su-row[data-mid="${m}"] [data-act="pick"]`); await A.click('.dp-opt[aria-pressed="false"]'); }
   await A.waitForFunction(() => { const b = document.querySelector('[data-act="start"]'); return b && !b.disabled; }, null, { timeout: 15000 });
   // P8 K30: das Setup lädt die ganze Karte (normal, aus image_url abgeleitet) von Deck A vor der Antwort auf rpc/start_game
   const wantNormal = normalFromArt((await get('a', `decks?select=image_url&id=eq.${tymna}`))[0]?.image_url);
