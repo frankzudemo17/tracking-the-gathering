@@ -217,7 +217,20 @@ export default async function turnierE2e({ browser, base: BASE }) {
     ok('K5 Unentschieden: Leben 20/20, nichts eingetragen', await lives() === '20/20' && m1b.winsA === 0 && m1b.winsB === 0 && m1b.status === 'running', `${await lives()} ${m1b.winsA}-${m1b.winsB}`);
 
     const p0 = await phaseB();
-    await winAsBottom(PA);
+    // Risiko „offline mitten im Match“: Eintragen scheitert ⇒ Fehler-Toast, Sheet bleibt, Leben bleiben, erneut eintragen geht
+    await PA.waitForFunction(() => !document.querySelector('#toast:not([hidden])'), null, { timeout: 6000 }).catch(() => {});
+    await PA.route('**/rest/v1/rpc/report_game', (r) => r.abort());
+    for (let i = 0; i < 20; i++) await PA.click('[data-testid="tn-half-top"] .tn-tap.minus');
+    await PA.waitForSelector('[data-testid="tn-game-end"]');
+    await PA.click('[data-testid="tn-enter"]');
+    const offToast = await until(async () => (await PA.locator('#toast:not([hidden])', { hasText: 'Keine Verbindung' }).count()) > 0, 8000, 100);
+    const again = await until(async () => (await PA.locator('[data-testid="tn-game-end"]').count()) === 1 && !(await PA.isDisabled('[data-testid="tn-enter"]')), 5000, 100);
+    const m1o = (await tdata(PA, tid)).matches.find((m) => m.id === mid);
+    ok('Risiko offline: Fehler-Toast, Sheet bleibt offen, Knopf wieder aktiv, nichts eingetragen, Leben bleiben (20/0)',
+      !!offToast && !!again && m1o.status === 'running' && m1o.winsA + m1o.winsB === 0 && await lives() === '20/0', `${!!offToast} ${!!again} ${m1o.status} ${await lives()}`);
+    await PA.unroute('**/rest/v1/rpc/report_game');
+    await PA.click('[data-testid="tn-enter"]');
+    await PA.waitForSelector('[data-testid="tn-result"]', { timeout: 15000 });
     const m1c = (await tdata(PA, tid)).matches.find((m) => m.id === mid);
     ok('K3 Zähler trägt ein: A gewinnt Match 1', m1c.status === 'done' && m1c.winner === MA);
     ok('K3 Live: Turnierseite von B aktualisiert sich (Phase)', !!await until(async () => (await phaseB()) !== p0 && (await phaseB()).includes('1'), 15000), `${p0} ⇒ ${await phaseB()}`);

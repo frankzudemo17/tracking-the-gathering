@@ -196,7 +196,7 @@ export default async function tournamentPlay(el, { params, isStale }) {
     </div>`, (sh, close) => {
       sh.querySelector('[data-x]')?.addEventListener('click', close);
       const b = /** @type {HTMLButtonElement} */ (sh.querySelector('[data-go]'));
-      b.addEventListener('click', async () => { b.disabled = true; await report(winner); close(); });
+      b.addEventListener('click', async () => { b.disabled = true; if (await report(winner)) close(); else b.disabled = false; });
     });
   }
 
@@ -205,28 +205,33 @@ export default async function tournamentPlay(el, { params, isStale }) {
     toast(t('tournament.counter.drawDone'));
   }
 
+  /** Partie eintragen. false ⇒ nicht angekommen (offline o. Ä.): das Sheet bleibt offen, erneut eintragen möglich. */
   async function report(/** @type {'a'|'b'} */ side) {
-    if (sending || stopped) return;
+    if (sending || stopped) return true;
     sending = true;
     const winnerId = m[side];
     try {
       const next = await tstore().reportGame(matchId, winnerId, played());
-      if (stopped) return;
+      if (stopped) return true;
       m = next;
       lives = { a: 20, b: 20 };
       toast(t('tournament.counter.entered', { name: ppl.nameOf(winnerId) }));
-      if (m.status === 'done') { clearLives(store, matchId); result(); return; }
+      if (m.status === 'done') { clearLives(store, matchId); result(); return true; }
       save(); render();
+      return true;
     } catch (e) {
-      if (stopped) return;
+      if (stopped) return true;
       if (/** @type {any} */ (e)?.code === 'conflict' || /** @type {any} */ (e)?.code === 'match_done') {
         const fresh = await tstore().get(tourId).catch(() => null);
         const fm = fresh?.matches.find((/** @type {any} */ x) => x.id === matchId);
-        if (stopped) return;
+        if (stopped) return true;
         toast(t('tournament.counter.conflict'));
-        if (fm) { m = fm; if (m.status === 'done') { clearLives(store, matchId); result(); return; } }
+        if (fm) { m = fm; if (m.status === 'done') { clearLives(store, matchId); result(); return true; } }
         save(); render(); // Leben bleiben, Stand neu
-      } else toast(tErr(e)); // offline o. Ä.: Leben bleiben, erneut eintragen möglich
+        return true;
+      }
+      toast(tErr(e)); // offline o. Ä.: Leben bleiben, erneut eintragen möglich
+      return false;
     } finally { sending = false; }
   }
 
@@ -243,7 +248,7 @@ export default async function tournamentPlay(el, { params, isStale }) {
         b.addEventListener('click', async () => {
           const loser = /** @type {'a'|'b'} */ (/** @type {HTMLElement} */ (b).dataset.concede);
           /** @type {HTMLButtonElement} */ (b).disabled = true;
-          await report(other(loser)); close();
+          if (await report(other(loser))) close(); else /** @type {HTMLButtonElement} */ (b).disabled = false;
         });
       }
       sh.querySelector('[data-draw]')?.addEventListener('click', () => { close(); replay(); });

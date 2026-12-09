@@ -15,8 +15,15 @@ import { tstore, loadMembers, people, myMember, isLead, tErr, state } from './to
 
 const TABS = ['table', 'tree', 'games'];
 
+/** Aufräumen der zuletzt gezeichneten Turnierseite. Zeichnet main.js die Route ohne Seitenwechsel neu (render() nach dem
+ *  Vorstart, kein hashchange), meldet die neue Instanz die alte ab — sonst hielte die alte den Kanal, und das Abo der neuen
+ *  scheiterte (Realtime gibt je Thema denselben Kanal zurück und nimmt nach subscribe() keine Hörer mehr an).
+ *  @type {null | (() => void)} */
+let stopShown = null;
+
 /** @param {HTMLElement} el @param {{ params: { id: string }, isStale: () => boolean }} ctx */
 export default async function tournamentPage(el, { params, isStale }) {
+  stopShown?.();
   const id = params.id;
   const gid = /** @type {string} */ (state.groupId);
   const route = `#/turnier/${id}`;
@@ -185,6 +192,7 @@ export default async function tournamentPage(el, { params, isStale }) {
   function stop() {
     if (stopped) return;
     stopped = true;
+    if (stopShown === stop) stopShown = null;
     clearTimeout(timer);
     clearInterval(joinWatch);
     window.removeEventListener('hashchange', onHash);
@@ -192,6 +200,7 @@ export default async function tournamentPage(el, { params, isStale }) {
     try { unsub?.(); } catch { /* Kanal schon weg */ }
     unsub = null;
   }
+  stopShown = stop;
   draw();
   ppl.signed().then((fresh) => { if (fresh && !stopped) draw(); });
   window.addEventListener('hashchange', onHash);
