@@ -14,7 +14,7 @@ import * as T from '../../src/game/tournament.js';
 
 const FILE = '20261209000000_turnier.sql';
 const GEGEN = process.env.GEGENPROBE === '1';
-const EXPECTED = 22;
+const EXPECTED = 23;
 let ran = 0;
 const check = (name, fn) => test(name, async () => { ran++; await fn(); });
 const ok = (cond, info = '') => assert.ok(cond, info === '' ? undefined : String(info));
@@ -712,6 +712,104 @@ check('K11 delete_tournament: Leitung löscht jederzeit, Kaskade auf Teilnehmer 
   for (const tb of ['tournaments', 'tournament_players', 'tournament_matches']) {
     eq((await h.q(`select count(*)::int n from ${tb} where ${tb === 'tournaments' ? 'id' : 'tournament_id'} = $1`, [t.id]))[0].n, 0, tb);
   }
+});
+
+check('K11 claim_member (Nachtrag 2): Platzhalter mit beendetem + laufendem Turnier geht auf ein Konto über, das schon Mitglied ist; Konflikt im selben Turnier bricht ab', async () => {
+  // Gruppe W: B legt an, A tritt bei (A ist damit schon Mitglied, wenn es Tims Code eingibt).
+  const W = await h.mkGroup(U.B, 'W');
+  await h.as(U.A);
+  const [{ id: aW }] = await h.q('select * from join_playgroup($1)', [W.invite_code]);
+  await h.as(U.B);
+  const bW = (await h.q('select my_member_id($1) id', [W.id]))[0].id;
+  const ph = {};
+  for (const k of ['Tim', 'w1', 'w2', 'Kim']) [ph[k]] = await h.q('select * from create_placeholder($1, $2)', [W.id, k]);
+  const tim = ph.Tim.id;
+  const viaB = (lots, seed = 1) => create(W.id, CFG.rr3, lots, { who: U.B, seed });
+  /** Alle offenen Vorrunden-Matches: Tim gewinnt, wo er spielt, sonst das kleinere Los. */
+  const playTimWins = async (tid, only) => {
+    const s = await state(tid);
+    const lotOf = Object.fromEntries(s.players.map((p) => [p.member, p.lot]));
+    for (const m of s.matches.filter((x) => x.status === 'open' && (!only || only(x)))) {
+      await play(m, [m.a, m.b].includes(tim) ? tim : (lotOf[m.a] < lotOf[m.b] ? m.a : m.b));
+    }
+  };
+  const finish = async (tid) => {
+    const s = await state(tid);
+    await h.as(U.B);
+    await h.q(RPCS.finish_tournament, [tid, T.champion(s.cfg, s.players, s.matches)]);
+  };
+  // 1. Beendet: Tim, w1, w2 — Tim gewinnt alles und das Turnier
+  const { t: tDone } = await viaB([tim, ph.w1.id, ph.w2.id]);
+  await playTimWins(tDone.id);
+  await finish(tDone.id);
+  // Leitung: ein Platzhalter legt nie selbst an; die Zeile wird trotzdem umgehängt, deshalb hier direkt gesetzt
+  await h.su();
+  await h.q('update tournaments set lead_member = $2 where id = $1', [tDone.id, tim]);
+  // 2. Beendet: A und Kim im selben Turnier (Konfliktfall)
+  const { t: tConf } = await viaB([aW, ph.Kim.id, ph.w1.id]);
+  await playTimWins(tConf.id);
+  await finish(tConf.id);
+  // 3. Laufend: Tim, B, w1 — Tims Match gegen B fertig (Tim Sieger, dort player_b; Los 2), Rest offen
+  const { t: tRun } = await viaB([tim, bW, ph.w1.id], 2);
+  await playTimWins(tRun.id, (m) => [m.a, m.b].includes(tim) && [m.a, m.b].includes(bW));
+  await h.su();
+  const refs = async (id) => (await h.q(`select
+      (select count(*) from tournament_players where member_id = $1) + (select count(*) from tournament_matches where $1 in (player_a, player_b, winner))
+    + (select count(*) from tournaments where $1 in (lead_member, winner_member)) n`, [id]))[0].n;
+  const cols = async (id) => (await h.q(`select
+      (select count(*) from tournament_players where member_id = $1)::int tp, (select count(*) from tournament_matches where player_a = $1)::int pa,
+      (select count(*) from tournament_matches where player_b = $1)::int pb, (select count(*) from tournament_matches where winner = $1)::int w,
+      (select count(*) from tournaments where lead_member = $1)::int lead, (select count(*) from tournaments where winner_member = $1)::int win`, [id]))[0];
+  const c0 = await cols(tim);
+  ok(Object.values(c0).every((n) => n > 0), `Tim steht in allen sechs Spalten: ${J(c0)}`);
+  ok((await state(tRun.id)).matches.some((m) => m.status === 'open' && [m.a, m.b].includes(tim)), 'Tim hat noch ein offenes Match');
+
+  // Konfliktfall: A gibt Kims Code ein ⇒ Abbruch, nichts ändert sich
+  const memRows = async () => (await h.su(), await h.q('select * from members where id = any($1) order by id', [[aW, ph.Kim.id]]));
+  const conf0 = [await memRows(), await state(tConf.id), await cols(ph.Kim.id), await cols(aW)];
+  eq(conf0[0].length, 2);
+  await h.as(U.A);
+  eq(await h.err('select * from claim_member($1)', [ph.Kim.claim_code]), 'claim_tournament_conflict');
+  eq([await memRows(), await state(tConf.id), await cols(ph.Kim.id), await cols(aW)], conf0, 'beide Zeilen und das Turnier unverändert');
+  eq((await h.q('select claim_code from members where id = $1', [ph.Kim.id]))[0].claim_code, ph.Kim.claim_code, 'Kim behält den Code');
+
+  // Übernahme: A gibt Tims Code ein
+  const before = { done: await state(tDone.id), run: await state(tRun.id), conf: await state(tConf.id) };
+  const swap = (x) => JSON.parse(J(x).replaceAll(tim, aW));
+  await h.as(U.A);
+  const [claimed] = await h.q('select * from claim_member($1)', [ph.Tim.claim_code]);
+  eq(claimed.id, aW, 'Kontozeile zurück');
+  await h.su();
+  eq((await h.q('select count(*)::int n from members where id = $1', [tim]))[0].n, 0, 'Platzhalter gelöscht');
+  eq(Number(await refs(tim)), 0, 'kein Turnierverweis mehr auf den Platzhalter');
+  for (const k of ['done', 'run']) {
+    const s = await state(before[k].t.id);
+    eq(JSON.parse(J(s)), swap(before[k]), `${k}: alle Zeilen zeigen auf die Kontozeile, sonst unverändert`);
+    const b = before[k];
+    eq(T.standings('*', s.players, s.matches), swap(T.standings('*', b.players, b.matches)), `${k}: Tabelle unverändert`);
+  }
+  eq(await state(tConf.id), before.conf, 'Konfliktturnier unberührt');
+  const sd = await state(tDone.id);
+  eq([sd.t.winner_member, sd.t.lead_member, T.champion(sd.cfg, sd.players, sd.matches)], [aW, aW, aW], 'Sieger und Leitung');
+  const c1 = await cols(aW);
+  for (const k of Object.keys(c0)) eq(c1[k], c0[k] + conf0[3][k], `Spalte ${k}: Tims Verweise bei A`);
+  // Das laufende Turnier geht weiter: offenes Match mit A eintragen
+  const open = (await state(tRun.id)).matches.find((m) => m.status === 'open' && [m.a, m.b].includes(aW));
+  ok(open, 'offenes Match jetzt mit A');
+  eq((await play(open, aW, 0, U.A)).winner, aW);
+  // Rechte unverändert (create or replace behält die Grants)
+  for (const [role, want] of [['authenticated', true], ['anon', false]]) {
+    eq((await h.q(`select has_function_privilege($1, 'public.claim_member(text)', 'execute') x`, [role]))[0].x, want, role);
+  }
+  ok(!(await h.q(`select has_function_privilege('public', 'public.claim_member(text)', 'execute') x`))[0].x, 'PUBLIC');
+  // Körper = sicherheit.sql:158-188 plus der Turnierblock vor der Löschzeile
+  const sich = fs.readFileSync(path.join(MIGRATIONS, '20261109000000_sicherheit.sql'), 'utf8').replace(/\r\n/g, '\n');
+  const m = sich.match(/create or replace function public\.claim_member\(p_code text\)\nreturns public\.members language plpgsql security definer set search_path = public as \$\$([\s\S]*?)\$\$;/);
+  ok(m, 'Fassung in sicherheit.sql gefunden');
+  const [{ prosrc }] = await h.q(`select prosrc from pg_proc where proname = 'claim_member'`);
+  const src = prosrc.replace(/\r\n/g, '\n');
+  ok(/tournament_players/.test(src), 'Turnierblock vorhanden');
+  eq(src.replace(/\n  -- Turnierhistorie[\s\S]*?(?=\n  delete from members where id = ph\.id;)/, ''), m[1]);
 });
 
 check('Nebenläufigkeit: Sperrreihenfolge Turnier vor Match in allen schreibenden RPCs (Quelltext)', async () => {

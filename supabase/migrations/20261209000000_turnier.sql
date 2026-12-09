@@ -23,14 +23,18 @@
 -- Fremdschlüssel auf members OHNE Aktion (wie game_players): ein Mitglied mit Turnierhistorie
 -- wird beim Entfernen nur markiert bzw. gelöst (_member_deletable erkennt den Verweis), nie samt
 -- Historie gelöscht. purge_playgroup löscht deshalb die Turniere der Gruppe zuerst.
+-- claim_member hängt beim Zusammenführen (Konto schon Mitglied der Gruppe) auch die
+-- Turnierverweise des Platzhalters auf die Kontozeile um (Spec T1 Nachtrag 2, Befund B1).
 --
 -- Fehler: Maschinenkürzel (die App übersetzt): not_lead, tournament_running_exists,
 -- tournament_done, bad_players, bad_config, bad_plan, already_played, match_not_ready,
 -- match_done, conflict, prelim_open, bad_seeds, bad_round, bad_pairs, has_ko, not_finished,
--- bad_result, dependent_started. Dazu wie überall 'Nicht angemeldet' und
+-- bad_result, dependent_started, claim_tournament_conflict (claim_member: Platzhalter und
+-- Konto spielten im selben Turnier). Dazu wie überall 'Nicht angemeldet' und
 -- 'Kein Mitglied dieser Gruppe' (auch für eine unbekannte ID).
 --
--- Übergang: rein additiv, keine Bestandszeile ändert sich. Ohne App-Oberfläche (Paket T2)
+-- Übergang: keine Bestandszeile ändert sich; ersetzt werden nur purge_playgroup und
+-- claim_member (beide nur um Turnierzeilen erweitert). Ohne App-Oberfläche (Paket T2)
 -- unsichtbar. Rückwärts: Block am Dateiende.
 -- ============================================================================
 
@@ -681,7 +685,61 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 7. Ausführungsrechte
+-- 7. claim_member (20261109000000_sicherheit.sql:158-188), Spec T1 Nachtrag 2 / Befund B1:
+-- Im Zusammenführungs-Zweig (Konto schon Mitglied der Gruppe) vor dem Löschen des Platzhalters
+-- auch die Turnierverweise umhängen (Fremdschlüssel ohne Aktion hielten die Zeile sonst fest).
+-- Spielten Platzhalter und Konto im selben Turnier, bricht die Übernahme ab und ändert nichts
+-- (doppelte Teilnehmerzeile, Match gegen sich selbst). Sonst unverändert; die Rechte bleiben
+-- (create or replace behält sie).
+-- ---------------------------------------------------------------------------
+create or replace function public.claim_member(p_code text)
+returns public.members language plpgsql security definer set search_path = public as $$
+declare ph members; me members;
+begin
+  if auth.uid() is null or public.is_anon_user() then raise exception 'Nicht angemeldet'; end if;
+  if not public.code_rate_ok() then raise exception 'Zu viele Versuche. Bitte in einer Stunde nochmal.'; end if;
+  select * into ph from members where claim_code = upper(trim(p_code)) and profile_id is null;
+  if ph.id is null then
+    insert into code_attempts (user_id, kind) values (auth.uid(), 'claim');
+    return null;
+  end if;
+  update decks set owner_profile_id = auth.uid(), owner_member_id = null where owner_member_id = ph.id;
+  update profiles set avatar_path = coalesce(avatar_path, ph.avatar_path) where id = auth.uid();
+  select * into me from members where playgroup_id = ph.playgroup_id and profile_id = auth.uid();
+  if me.id is null then
+    update members set profile_id = auth.uid(), claimed_at = now(), claim_code = null, role = 'member'
+    where id = ph.id returning * into me;
+    return me;
+  end if;
+  update game_players      set member_id     = me.id where member_id     = ph.id;
+  update game_players      set eliminated_by = me.id where eliminated_by = ph.id;
+  update game_events       set actor  = me.id where actor  = ph.id;
+  update game_events       set source = me.id where source = ph.id;
+  update game_events       set target = me.id where target = ph.id;
+  update player_ratings    set member_id = me.id where member_id = ph.id;
+  update deck_salt_ratings set rater_id  = me.id where rater_id  = ph.id;
+  update potg_votes        set voter_id  = me.id where voter_id  = ph.id;
+  update potg_votes        set voted_for = me.id where voted_for = ph.id;
+  -- Turnierhistorie (Spec T1 Nachtrag 2): zuerst Konflikt prüfen (die Ausnahme rollt alles zurück)
+  if exists (select 1 from tournament_players x join tournament_players y on y.tournament_id = x.tournament_id
+             where x.member_id = ph.id and y.member_id = me.id) then
+    raise exception 'claim_tournament_conflict';
+  end if;
+  update tournament_players set member_id = me.id where member_id = ph.id;
+  -- Spieler und Sieger in EINER Anweisung (check: winner = player_a oder player_b)
+  update tournament_matches set
+    player_a = case when player_a = ph.id then me.id else player_a end,
+    player_b = case when player_b = ph.id then me.id else player_b end,
+    winner   = case when winner   = ph.id then me.id else winner   end
+  where ph.id in (player_a, player_b, winner);
+  update tournaments set lead_member   = me.id where lead_member   = ph.id;
+  update tournaments set winner_member = me.id where winner_member = ph.id;
+  delete from members where id = ph.id;
+  return me;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 8. Ausführungsrechte
 -- ---------------------------------------------------------------------------
 revoke execute on function
   public.create_tournament(uuid, text, jsonb, jsonb, jsonb),
@@ -721,8 +779,40 @@ from public, anon, authenticated;
 
 -- ============================================================================
 -- Rückwärts (zum Zurücknehmen; Zeilen ohne „-- “ ausführen).
--- Preis: alle Turniere gehen verloren. purge_playgroup kehrt zur Fassung aus 20261112000000_konto.sql zurück.
+-- Preis: alle Turniere gehen verloren. purge_playgroup kehrt zur Fassung aus 20261112000000_konto.sql zurück,
+-- claim_member zur Fassung aus 20261109000000_sicherheit.sql (Rechte bleiben).
 -- RÜCKWÄRTS-BEGINN
+-- create or replace function public.claim_member(p_code text)
+-- returns public.members language plpgsql security definer set search_path = public as $$
+-- declare ph members; me members;
+-- begin
+--   if auth.uid() is null or public.is_anon_user() then raise exception 'Nicht angemeldet'; end if;
+--   if not public.code_rate_ok() then raise exception 'Zu viele Versuche. Bitte in einer Stunde nochmal.'; end if;
+--   select * into ph from members where claim_code = upper(trim(p_code)) and profile_id is null;
+--   if ph.id is null then
+--     insert into code_attempts (user_id, kind) values (auth.uid(), 'claim');
+--     return null;
+--   end if;
+--   update decks set owner_profile_id = auth.uid(), owner_member_id = null where owner_member_id = ph.id;
+--   update profiles set avatar_path = coalesce(avatar_path, ph.avatar_path) where id = auth.uid();
+--   select * into me from members where playgroup_id = ph.playgroup_id and profile_id = auth.uid();
+--   if me.id is null then
+--     update members set profile_id = auth.uid(), claimed_at = now(), claim_code = null, role = 'member'
+--     where id = ph.id returning * into me;
+--     return me;
+--   end if;
+--   update game_players      set member_id     = me.id where member_id     = ph.id;
+--   update game_players      set eliminated_by = me.id where eliminated_by = ph.id;
+--   update game_events       set actor  = me.id where actor  = ph.id;
+--   update game_events       set source = me.id where source = ph.id;
+--   update game_events       set target = me.id where target = ph.id;
+--   update player_ratings    set member_id = me.id where member_id = ph.id;
+--   update deck_salt_ratings set rater_id  = me.id where rater_id  = ph.id;
+--   update potg_votes        set voter_id  = me.id where voter_id  = ph.id;
+--   update potg_votes        set voted_for = me.id where voted_for = ph.id;
+--   delete from members where id = ph.id;
+--   return me;
+-- end $$;
 -- create or replace function public.purge_playgroup(p_group uuid)
 -- returns void language plpgsql security definer set search_path = public as $$
 -- begin
