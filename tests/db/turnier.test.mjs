@@ -14,7 +14,7 @@ import * as T from '../../src/game/tournament.js';
 
 const FILE = '20261209000000_turnier.sql';
 const GEGEN = process.env.GEGENPROBE === '1';
-const EXPECTED = 21;
+const EXPECTED = 22;
 let ran = 0;
 const check = (name, fn) => test(name, async () => { ran++; await fn(); });
 const ok = (cond, info = '') => assert.ok(cond, info === '' ? undefined : String(info));
@@ -224,7 +224,34 @@ check('K2 jede gültige Config n = 3..8 wird angenommen; Matchzahl = estimate (S
       eq(await h.err(RPCS.delete_tournament, [t.id]), null);
     }
   }
-  ok(count > 100, `nur ${count} Configs`);
+  // von Hand gezählt: gko 23 + rr 20 + swiss 34 + ko 11 (Schweizer Runden 2..ceil(log2 n), Spec Nachtrag 1)
+  eq(count, 88);
+});
+
+check('K2 Server-Configprüfung = validateConfig über den ganzen Raum (auch Schweizer Höchstrunden, Nachtrag 1)', async () => {
+  const combos = [];
+  for (let n = 2; n <= 9; n++) for (const mode of ['gko', 'rr', 'swiss', 'ko']) for (const groups of [1, 2, 3]) for (const advance of [0, 1, 2, 4]) {
+    for (const cut of [0, 2, 4, 8]) for (const sr of [null, 1, 2, 3, 4, 5]) for (const bop of [null, 3, 2]) for (const bok of [null, 3, 2]) for (const tp of [false, true]) {
+      combos.push({ n, mode, groups, advance, cut, sr, bop, bok, tp });
+    }
+  }
+  await h.su();
+  const rows = await h.q(`select public._tournament_config_ok((x ->> 'n')::int, x ->> 'mode', (x ->> 'groups')::int, (x ->> 'advance')::int,
+      (x ->> 'cut')::int, (x ->> 'sr')::int, (x ->> 'bop')::int, (x ->> 'bok')::int, (x ->> 'tp')::boolean) v
+    from jsonb_array_elements($1::jsonb) with ordinality e(x, o) order by o`, [J(combos)]);
+  eq(rows.length, combos.length);
+  const diff = [];
+  let valid = 0;
+  combos.forEach((c, i) => {
+    const js = T.validateConfig(c.n, { mode: c.mode, groups: c.groups, advance: c.advance, cut: c.cut, swissRounds: c.sr, boPrelim: c.bop, boKo: c.bok, thirdPlace: c.tp }).length === 0;
+    if (js) valid++;
+    if (js !== rows[i].v) diff.push(J(c));
+  });
+  eq(diff, [], 'Server und Engine urteilen gleich');
+  eq(valid, 88, 'dieselben 88 gültigen Configs wie oben (Bo 3)');
+  // Schweizer Höchstrunden von Hand: n = 4 ⇒ 2, n = 5..8 ⇒ 3
+  const sr = (n, r) => rows[combos.findIndex((c) => c.n === n && c.mode === 'swiss' && c.groups === 1 && c.advance === 0 && c.cut === 0 && c.sr === r && c.bop === 3 && c.bok === null && !c.tp)].v;
+  eq([sr(4, 2), sr(4, 3), sr(5, 3), sr(5, 4), sr(6, 3), sr(6, 4), sr(8, 3), sr(8, 4)], [true, false, true, false, true, false, true, false]);
 });
 
 check('K2 ungültige Eingaben: bad_config, bad_players, bad_plan; nichts gespeichert', async () => {
@@ -234,6 +261,7 @@ check('K2 ungültige Eingaben: bad_config, bad_players, bad_plan; nichts gespeic
   eq(await createErr(X.id, base, six, { format: 'modern' }), 'bad_config');
   eq(await createErr(X.id, { ...base, boKo: 2 }, six), 'bad_config');
   eq(await createErr(X.id, { ...base, cut: 'vier' }, six), 'bad_config');
+  eq(await createErr(X.id, { mode: 'swiss', groups: 1, advance: 0, cut: 0, swissRounds: 4, boPrelim: 3, boKo: null, thirdPlace: false }, six), 'bad_config', 'Schweizer: 4 Runden bei n = 6 (Nachtrag 1)');
   eq(await createErr(X.id, CFG.rr3, roster(2)), 'bad_players', '2 Spieler');
   eq(await createErr(X.id, CFG.rr3, [mem.A, mem.B, mem.C]), 'bad_players', 'Mitglied einer fremden Gruppe');
   eq(await createErr(X.id, base, six, { tamper: (p) => { p.players[0].lot = 7; } }), 'bad_players', 'Lose nicht 1..n');

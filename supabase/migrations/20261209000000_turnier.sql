@@ -154,7 +154,9 @@ begin
   end if;
   if p_mode in ('rr', 'swiss') and (p_cut not in (0, 2, 4) or (p_cut = 4 and n < 5)) then return false; end if;
   if p_mode = 'swiss' then
-    if n < 4 or p_sr is null or p_sr < 2 or p_sr > least(5, n - 1) then return false; end if;
+    -- Höchstzahl Runden = ceil(log2 n): n = 4 ⇒ 2, n = 5..8 ⇒ 3 (wie swissMaxRounds der Engine).
+    -- Mit mehr Runden kann eine Runde ohne Wiederholungspaar unmöglich werden.
+    if n < 4 or p_sr is null or p_sr < 2 or p_sr > (case when n <= 4 then 2 else 3 end) then return false; end if;
   elsif p_sr is not null then return false;
   end if;
   if p_mode = 'ko' then

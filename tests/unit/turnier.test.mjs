@@ -1,4 +1,4 @@
-// Spec T1 (Welle ttg-turnier): Turnier-Engine src/game/tournament.js — Spec-Tests T1–T14 plus
+// Spec T1 (Welle ttg-turnier): Turnier-Engine src/game/tournament.js — Spec-Tests T1–T15 plus
 // Selbstprüfungen. Jeder Fall lädt das Modul selbst per import() (Gegenprobe: ohne die Datei ist
 // jeder Fall einzeln rot).
 import { test } from 'node:test';
@@ -220,6 +220,53 @@ test('T14 Bo: winsNeeded(1/3/5/7) = 1/2/3/4', async () => {
   assert.deepEqual([1, 3, 5, 7].map(T.winsNeeded), [1, 2, 3, 4]);
 });
 
+test('T15 Schweizer Höchstrunden ceil(log2 n): swissPairings liefert nie null; swissRounds 4 bei n = 6 ist ungültig', async () => {
+  const T = await load();
+  const sw = (r) => ({ mode: 'swiss', groups: 1, advance: 0, cut: 0, swissRounds: r, boPrelim: 3, boKo: null, thirdPlace: false });
+  const MAX = { 4: 2, 5: 3, 6: 3, 7: 3, 8: 3 }; // ceil(log2 n), von Hand (Spec Nachtrag 1)
+  assert.deepEqual(T.validateConfig(6, sw(4)), ['swiss_rounds']);
+  const rand = prng(20261209);
+  for (let n = 4; n <= 8; n++) {
+    assert.equal(T.swissMaxRounds(n), MAX[n], `n=${n}`);
+    assert.deepEqual(T.validateConfig(n, sw(MAX[n])), [], `n=${n} Höchstzahl gültig`);
+    assert.deepEqual(T.validateConfig(n, sw(MAX[n] + 1)), ['swiss_rounds'], `n=${n} eine Runde mehr ungültig`);
+    const ids = Array.from({ length: n }, (_, i) => `m${i + 1}`);
+    for (let rounds = 2; rounds <= MAX[n]; rounds++) {
+      for (let run = 0; run < 300; run++) {
+        const plan = T.buildPlan(T.drawLots(ids, rand), sw(rounds));
+        const ms = plan.matches.map((m) => ({ ...m }));
+        // zufällige, aber feste Ergebnisse (Bo3: 2:0 oder 2:1, Sieger zufällig)
+        const play = () => {
+          for (const m of ms) {
+            if (m.status !== 'open') continue;
+            const aWins = rand() < 0.5; const other = rand() < 0.5 ? 1 : 0;
+            Object.assign(m, { status: 'done', winsA: aWins ? 2 : other, winsB: aWins ? other : 2, winner: aWins ? m.a : m.b });
+          }
+        };
+        play();
+        for (let r = 2; r <= rounds; r++) {
+          const pairs = T.swissPairings(plan.players, ms, r);
+          assert.ok(pairs, `n=${n} Runden=${rounds} Lauf=${run} Runde=${r}: keine Paarung`);
+          assert.deepEqual(pairs.flat().filter((x) => x != null).sort(), [...ids].sort(), 'jeder genau einmal');
+          const seen = new Set(ms.filter((m) => m.b != null).map((m) => [m.a, m.b].sort().join('|')));
+          const hadBye = new Set(ms.filter((m) => m.status === 'bye').map((m) => m.a));
+          assert.equal(pairs.filter(([, y]) => y == null).length, n % 2, 'Freilos nur bei ungeradem n');
+          pairs.forEach(([x, y], i) => {
+            if (y == null) {
+              assert.ok(!hadBye.has(x), 'Freilos nie doppelt');
+              ms.push({ slot: `S${r}-${i + 1}`, stage: 'swiss', round: r, group: null, a: x, b: null, srcA: null, srcB: null, bestOf: 3, status: 'bye', winsA: 2, winsB: 0, winner: x });
+            } else {
+              assert.ok(!seen.has([x, y].sort().join('|')), 'kein Paar zweimal');
+              ms.push({ slot: `S${r}-${i + 1}`, stage: 'swiss', round: r, group: null, a: x, b: y, srcA: null, srcB: null, bestOf: 3, status: 'open', winsA: 0, winsB: 0, winner: null });
+            }
+          });
+          play();
+        }
+      }
+    }
+  }
+});
+
 // ---------------------------------------------------------------- Selbstprüfungen
 
 test('Konstanten des Vertrags', async () => {
@@ -239,13 +286,14 @@ test('recommend(n) ist für n = 3..8 gültig (thirdPlace nur mit echtem Halbfina
   assert.deepEqual(T.recommend(5), { mode: 'swiss', groups: 1, advance: 0, cut: 2, swissRounds: 3, boPrelim: 3, boKo: 3, thirdPlace: false });
 });
 
-test('validateConfig: Grenzen (swissRounds = n−1, advance 4 bei n = 5, ko n = 8 ohne Freilos, boKo null ⇔ cut 0)', async () => {
+test('validateConfig: Grenzen (swissRounds bis ceil(log2 n), advance 4 bei n = 5, ko n = 8 ohne Freilos, boKo null ⇔ cut 0)', async () => {
   const T = await load();
   const sw = (n, r, cut = 0) => ({ mode: 'swiss', groups: 1, advance: 0, cut, swissRounds: r, boPrelim: 3, boKo: cut ? 3 : null, thirdPlace: false });
-  assert.deepEqual(T.validateConfig(4, sw(4, 3)), []);
-  assert.deepEqual(T.validateConfig(4, sw(4, 4)), ['swiss_rounds']);
-  assert.deepEqual(T.validateConfig(8, sw(8, 5)), []);
-  assert.deepEqual(T.validateConfig(8, sw(8, 6)), ['swiss_rounds']);
+  assert.deepEqual(T.validateConfig(4, sw(4, 2)), []);
+  assert.deepEqual(T.validateConfig(4, sw(4, 3)), ['swiss_rounds']);
+  assert.deepEqual(T.validateConfig(8, sw(8, 3)), []);
+  assert.deepEqual(T.validateConfig(8, sw(8, 4)), ['swiss_rounds']);
+  assert.deepEqual(T.validateConfig(5, sw(5, 1)), ['swiss_rounds']);
   const g1 = (n, adv) => ({ mode: 'gko', groups: 1, advance: adv, cut: adv, swissRounds: null, boPrelim: 3, boKo: 3, thirdPlace: false });
   assert.deepEqual(T.validateConfig(5, g1(5, 4)), []);
   assert.deepEqual(T.validateConfig(4, g1(4, 4)), ['advance']);
@@ -311,7 +359,8 @@ test('buildPlan für jede gültige Config n = 3..8: Struktur, Matchzahl = estima
       assert.equal(hasP3, cfg.thirdPlace);
     }
   }
-  assert.ok(count > 100, `nur ${count} Configs`);
+  // von Hand gezählt: gko 23 + rr 20 + swiss 34 + ko 11 (Schweizer Runden 2..ceil(log2 n))
+  assert.equal(count, 88);
 });
 
 test('drawLots: Lose 1..n, alle Mitglieder genau einmal, fest bei gleichem Zufall', async () => {

@@ -40,6 +40,17 @@ export function recommend(n) {
   return { mode: 'gko', ...base, groups: 2, advance: 2, cut: 4, thirdPlace: true };
 }
 
+/**
+ * Höchstzahl Schweizer Runden: ceil(log2 n) (n = 4 ⇒ 2, n = 5..8 ⇒ 3). Mit mehr Runden kann eine
+ * Runde ohne Wiederholungspaar unmöglich werden (n = 6 nach drei Runden: zwei Dreiecke bleiben).
+ * Dieselbe Grenze prüft der Server (_tournament_config_ok).
+ */
+export function swissMaxRounds(n) {
+  let r = 0;
+  while (2 ** r < n) r++;
+  return r;
+}
+
 /** Entsteht ein Halbfinale mit zwei echten Matches? (Voraussetzung für das Spiel um Platz 3) */
 function realSemis(n, cfg) {
   if (cfg.cut === 8) return true;
@@ -84,7 +95,7 @@ export function validateConfig(n, cfg) {
   }
   if (c.mode === 'swiss') {
     if (n < 4) add('mode');
-    if (!Number.isInteger(sr) || sr < 2 || sr > Math.min(5, n - 1)) add('swiss_rounds');
+    if (!Number.isInteger(sr) || sr < 2 || sr > swissMaxRounds(n)) add('swiss_rounds');
   } else if (sr !== null) add('swiss_rounds');
   if (c.mode === 'ko') {
     if (cut !== (n <= 4 ? 4 : 8)) add('cut');
