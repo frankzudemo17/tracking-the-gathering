@@ -9,6 +9,8 @@ import intro from './en-intro.js';
 import decklist from './en-decklist.js';
 import live from './en-live.js';
 import table from './en-table.js';
+// Namespace of wave ttg-turnier (T2): tournament mode.
+import tournament from './en-tournament.js';
 
 export default {
   app: 'Tracking the Gathering',
@@ -54,6 +56,8 @@ export default {
       signup_anonymous_disabled: 'This app needs an account. Please sign up with an invite code.',
       // Keywords from P10 (members)
       member_removed: 'This player was removed from the group and can no longer play.',
+      // keyword from T1 addendum 2 (claim_member with tournament history)
+      claim_tournament_conflict: 'You and this placeholder played in the same tournament, so the takeover is not possible.',
       member_has_account: 'Members with an account come back via the invite link.',
       member_state_changed: 'Something changed in the meantime. Please check again.',
       member_files_pending: 'The profile picture could not be deleted. Please try again.',
@@ -275,6 +279,7 @@ export default {
 
   setup, life, dice, attack, ko, intro, // intro: P3 Spielstart-Intro
   decklist, live, table, // seam P3 (wave ttg-live-feinschliff-decks)
+  tournament, // T2 tournament mode (wave ttg-turnier)
 };
 
 // Namensräume Etappe 4/5 (Naht P13): je Paket eine eigene Datei, oben im Objekt nach `soon` eingebunden (Imports sind gehoben).

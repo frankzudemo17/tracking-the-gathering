@@ -9,6 +9,8 @@ import intro from './de-intro.js';
 import decklist from './de-decklist.js';
 import live from './de-live.js';
 import table from './de-table.js';
+// Namensraum der Welle ttg-turnier (T2): Turniermodus.
+import tournament from './de-tournament.js';
 
 export default {
   app: 'Tracking the Gathering',
@@ -54,6 +56,8 @@ export default {
       signup_anonymous_disabled: 'Ohne Konto geht es hier nicht. Bitte registriere dich mit einem Einladungscode.',
       // Kennwörter aus P10 (Mitglieder)
       member_removed: 'Dieser Spieler ist aus der Gruppe entfernt und kann nicht mehr mitspielen.',
+      // Kennwort aus T1 Nachtrag 2 (claim_member mit Turnierhistorie)
+      claim_tournament_conflict: 'Du und dieser Platzhalter habt im selben Turnier gespielt. Die Übernahme geht deshalb nicht.',
       member_has_account: 'Mitglieder mit Konto kommen über den Einladungslink zurück.',
       member_state_changed: 'Inzwischen hat sich etwas geändert. Bitte prüf es nochmal.',
       member_files_pending: 'Das Profilbild ließ sich nicht löschen. Bitte versuch es nochmal.',
@@ -275,6 +279,7 @@ export default {
 
   setup, life, dice, attack, ko, intro, // intro: P3 Spielstart-Intro
   decklist, live, table, // Naht P3 (Welle ttg-live-feinschliff-decks)
+  tournament, // T2 Turniermodus (Welle ttg-turnier)
 };
 
 // Namensräume Etappe 4/5 (Naht P13): je Paket eine eigene Datei, oben im Objekt nach `soon` eingebunden (Imports sind gehoben).
