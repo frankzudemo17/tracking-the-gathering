@@ -39,6 +39,8 @@ const SHELL = [
   './src/lib/badges.js', './src/lib/badge-facts.js', './src/views/badges-ui.js', './src/styles/badges.css', './src/i18n/de-badges.js', './src/i18n/en-badges.js', // P4 Abzeichen (Welle ttg-features)
   './src/views/guide.js', './src/i18n/de-guide.js', './src/i18n/en-guide.js', // P7 Anleitung (Welle ttg-features)
   './src/game/engine.js', './src/game/layouts.js', './src/game/rng.js', './src/game/ko.js', './src/game/dice.js',
+  './src/game/tournament.js', // T1 Turniermodus (Welle ttg-turnier)
+  './src/lib/tournament-store.js', // T1 Turniermodus (Welle ttg-turnier)
   './assets/icons/logo.png', './assets/icons/favicon.png', './assets/icons/icon-192.png',
   './src/styles/result.css', './src/styles/history.css', './src/styles/board.css', './src/styles/recap.css', './src/styles/stats.css', './src/i18n/de-result.js', './src/i18n/en-result.js', './src/i18n/de-history.js', './src/i18n/en-history.js', './src/i18n/de-board.js', './src/i18n/en-board.js', './src/i18n/de-recap.js', './src/i18n/en-recap.js', './src/i18n/de-stats.js', './src/i18n/en-stats.js', './src/lib/stats.js', './src/lib/history-data.js', './src/lib/data.js', './src/lib/format.js',
   // P11 Tempo: Gate B4 verlangt jede Datei unter src/**, jeden Verweis aus index.html und jede url() aus den Stylesheets
