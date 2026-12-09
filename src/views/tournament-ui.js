@@ -3,7 +3,7 @@
 // Gruppierung, Auswahlregeln für das Anlegen und der Schalter „Commander | Turnier“.
 import { html } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { t } from '../i18n/index.js';
+import { t, getLang } from '../i18n/index.js';
 import {
   recommend, validateConfig, splitGroups, swissMaxRounds, winsNeeded, standings, placements, BEST_OF,
 } from '../game/tournament.js';
@@ -264,6 +264,14 @@ export function nextOpenText(/** @type {{ list: any[], more: number }} */ up, /*
 export const gameRunningText = (/** @type {any} */ m) => t('tournament.gameRunning', { n: (m.winsA || 0) + (m.winsB || 0) + 1 });
 
 // ---------------------------------------------------------------- Beschriftungen
+
+/** Kurzes Datum wie im Konzept: „Mi., 9.12.“ (EN „Wed 9 Dec“). */
+export function dayText(/** @type {string|number|Date} */ d, lang = getLang()) {
+  return new Date(d).toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-DE', { weekday: 'short', day: 'numeric', month: lang === 'en' ? 'short' : 'numeric' });
+}
+
+/** Kopfzeile eines Turniers: „Mi., 9.12. · 6 Spieler · Bo3“. */
+export const metaText = (/** @type {any} */ tr, /** @type {number} */ n) => [dayText(tr.createdAt), t('tournament.players', { n }), boText(tr)].join(' · ');
 
 /** Format-Turnier als Titel („Draft-Turnier“). */
 export const formatTitle = (/** @type {string} */ f) => t(`tournament.formatTitle.${f}`);
