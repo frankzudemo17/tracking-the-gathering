@@ -18,6 +18,7 @@ import { kpis, section, moodRows, saltBars, pointsLine, highlight, deckThumb, ic
 import { BADGES, memberBadges } from '../lib/badges.js';
 import { ensureFacts } from '../lib/badge-facts.js';
 import { badgeGrid, badgeSheet, badgeName } from './badges-ui.js';
+import { loadProfileTournaments, profileSection } from './tournament-card.js'; // T2: Abschnitt „Turniere“
 
 // „Erweitert“ (Zugzeiten, Spieldauer; Spec P1): Standard zu, pro Gerät gemerkt, gilt für alle Profile
 const MORE_KEY = 'ttg.statsMore';
@@ -116,6 +117,11 @@ export default async function profile(el, { params, isStale, fail }) {
     }, (ex) => { console.warn('Abzeichen laden', ex); });
   };
 
+  // T2: Turnier-Bilanz parallel zur Seite; ohne beendetes Turnier oder bei Fehler kein Abschnitt
+  /** @type {{ played: number, won: number } | null} */
+  let tourStats = null;
+  loadProfileTournaments(sc.gid, memberId).then((v) => { if (!sc.ok() || !v?.played) return; tourStats = v; if (m) draw(); });
+
   let drawSeq = 0;
   const draw = async () => {
     const seq = ++drawSeq;
@@ -180,6 +186,8 @@ export default async function profile(el, { params, isStale, fail }) {
     </div>`}
 
     ${statsHtml}
+
+    ${profileSection(tourStats)}
 
     <div id="prof-bdg-wrap">${badgesHtml()}</div>
 

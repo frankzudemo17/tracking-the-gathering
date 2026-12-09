@@ -21,6 +21,7 @@ import { deckArt } from './history-ui.js';
 import { recentGames, fmtShortDate } from './result-ui.js';
 import { pageCache, cacheKey, GROUP_MAX_AGE_MS } from '../lib/cache.js';
 import { registerRefill } from '../lib/refill.js';
+import { loadTournamentCard, peekTournamentCard, tournamentCard, bindTournamentCard } from './tournament-card.js'; // T2: Karte „Aktuelles Turnier“
 
 // Zuletzt gezeigtes Commander-Bild der Startseite (öffentliche Scryfall-Adresse), je Konto + Gruppe, nur fürs Gerüst.
 // Geleert in clearCaches (Abmelden/Kontowechsel).
@@ -72,6 +73,8 @@ export default async function start(el, { isStale, fail }) {
   let statsState = 'wait';
   /** @type {Record<string, string|null>} */
   let urls = {};
+  /** T2: laufendes Turnier der Gruppe (Karte über den Anzeigetafeln) oder null @type {any} */
+  let tourney = peekTournamentCard(sc.gid);
   const paths = (/** @type {any[]} */ members) => [state.profile?.avatar_path, ...members.map(memberAvatarPath)];
   const signed = (/** @type {any[]} */ members) => avatarUrls(paths(members)).catch(() => ({}));
 
@@ -181,6 +184,8 @@ export default async function start(el, { isStale, fail }) {
 
     ${hero(myDeck)}
 
+    ${tourney ? tournamentCard(tourney, members, mine?.id || null) : ''}
+
     ${live.map(boardCard)}
 
     <div class="section">
@@ -228,6 +233,9 @@ export default async function start(el, { isStale, fail }) {
     });
   });
 
+  // T2: Turnier parallel und ohne Warten; Fehler ⇒ keine Karte, Startseite unverändert
+  bindTournamentCard(el);
+  loadTournamentCard(sc.gid).then((v) => { if (!sc.ok()) return; const had = !!tourney; tourney = v; if (page && (had || v)) draw(); });
   // Beide Ladungen starten sofort und parallel; die Gruppen-Daten nur, wenn fehlend, älter als 60 s oder gescheitert.
   const p = fromCache(pageKey, (o) => pageCache.load(pageKey, loadPage, o));
   const g = fromCache(sc.key('group'), (o) => groupData.loadGroup(sc.gid, o), { maxAge: GROUP_MAX_AGE_MS, fits: ownNameFits(state) });
