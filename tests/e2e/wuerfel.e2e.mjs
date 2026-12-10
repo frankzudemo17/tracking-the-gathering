@@ -88,7 +88,7 @@ export default async function diceE2e({ browser, base: BASE }) {
   // ---------------------------------------------------------------- Setup mit 4 Spielern
   await S.goto(BASE + '#/spiel-neu');
   await S.waitForSelector('.su-row');
-  const ids = Object.fromEntries(await S.$$eval('[data-act="member"]', (bs) => bs.map((b) => [b.querySelector('span').textContent.trim(), b.dataset.id])));
+  const ids = Object.fromEntries(await S.$$eval('[data-act="member"]', (bs) => bs.map((b) => [b.querySelector('.su-who-n').textContent.trim(), b.dataset.id])));
   const A = ids['Franco Test'], B = ids['Luka Test'], C = ids['Tim Echt'], J = ids['Jo Test'];
   ok('Würfel: A, B, C, Jo in der Gruppe', !!(A && B && C && J), JSON.stringify(ids));
   const sel = async (id, on) => { if ((await S.getAttribute(`[data-act="member"][data-id="${id}"]`, 'aria-pressed')) !== String(on)) await S.click(`[data-act="member"][data-id="${id}"]`); };

@@ -6,11 +6,11 @@
 // P7 (Welle ttg-live-feinschliff-decks): Startleben und Tischlayout kommen aus den Spiel-Standards (src/lib/prefs.js);
 // der Entwurf stellt sie nur wieder her, wenn sie hier angefasst wurden (lifeSet/layoutSet). Bracket-Hinweis über dem
 // Start-Knopf (bracket-hint.js), blockiert nie.
-import { sb, must } from '../supabase.js';
+import { sb, must, avatarUrls, avatarUrlsNow } from '../supabase.js';
 import { state, currentMembership } from '../state.js';
 import { html, mount, on, $ } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { memberName } from '../lib/parts.js';
+import { memberName, memberAvatarPath, pathAvatar } from '../lib/parts.js';
 import { errText, sheet, toast } from '../lib/ui.js';
 import { sharedStore } from '../lib/game-store.js';
 import {
@@ -56,6 +56,9 @@ export default async function setup(el, { isStale }) {
   const pickGroups = (mid) => deckGroups(mid, members, ownDecks);
   const canAddDeck = (mid) => mid === me || !byId.get(mid)?.profile_id;
   const name = (mid) => memberName(byId.get(mid) || {}) || '?';
+  const avPaths = members.map(memberAvatarPath).filter(Boolean);
+  /** @type {Record<string, string|null>} */
+  let avUrls = avPaths.length ? avatarUrlsNow(avPaths) : {};
 
   // ---------- Zustand (Entwurf wiederherstellen, Rückkehr vom Umweg einarbeiten)
   // roll = letzter übernommener Startwurf (P9) { key: Sitzbelegung, startRoll } ⇒ roll-Ereignis beim Start
@@ -107,12 +110,15 @@ export default async function setup(el, { isStale }) {
   }
   const firstSeat = () => (s.start != null && s.start < s.sel.length ? s.start : 0);
 
+  // Spielerwahl als Story-Reihe (Franco 10.12.2026, Variante A): Profilbild oder Initialen, Name darunter, eine Zeile zum Wischen
   function chipsHtml() {
-    return html`<div class="su-chips">${members.map((m) => {
+    return html`<div class="su-who" role="group" aria-label="${t('setup.who')}">${members.map((m) => {
       const on = s.sel.includes(m.id);
       const full = !on && s.sel.length >= MAX;
-      return html`<button type="button" class="su-pill" data-act="member" data-id="${m.id}" aria-pressed="${String(on)}" ${full ? html`aria-disabled="true"` : ''}>${on ? icon('check', 16) : ''}<span>${memberName(m)}</span>${m.profile_id ? '' : html`<small>${t('setup.guest')}</small>`}</button>`;
-    })}<a class="su-pill dash" href="#/spieler-neu?zurueck=setup" data-act="detour">${icon('plus', 16)}<span>${t('setup.addPlayer')}</span></a></div>`;
+      return html`<button type="button" class="su-who-p" data-act="member" data-id="${m.id}" aria-pressed="${String(on)}" ${full ? html`aria-disabled="true"` : ''}>
+        <span class="su-who-c">${pathAvatar({ name: memberName(m), path: memberAvatarPath(m), urls: avUrls, size: 58 })}<span class="su-who-ck" aria-hidden="true">${icon('check', 13)}</span></span>
+        <span class="su-who-n">${memberName(m)}</span>${m.profile_id ? '' : html`<small class="sr-only">${t('setup.guest')}</small>`}</button>`;
+    })}<a class="su-who-p add" href="#/spieler-neu?zurueck=setup" data-act="detour"><span class="su-who-c"><span class="su-who-add">${icon('plus', 22)}</span></span><span class="su-who-n">${t('setup.addPlayer')}</span></a></div>`;
   }
 
   function seatsHtml() {
@@ -304,6 +310,7 @@ export default async function setup(el, { isStale }) {
   }
 
   render();
+  if (avPaths.some((p) => !(p in avUrls))) avatarUrls(avPaths).then((u) => { avUrls = u || {}; render(); }, () => {});
   if (loss && (loss.players > 0 || loss.decks > 0)) {
     const n = (k, c) => (c === 1 ? t(`setup.rematch.${k}1`) : t(`setup.rematch.${k}N`, { n: c }));
     toast([t('setup.rematch.lead'), loss.players > 0 ? n('players', loss.players) : '', loss.decks > 0 ? n('decks', loss.decks) : ''].filter(Boolean).join(' '));

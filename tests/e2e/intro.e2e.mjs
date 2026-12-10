@@ -130,7 +130,7 @@ export default async function introE2e({ browser, base: BASE }) {
   console.log('Intro: Spiel 1 über #/spiel-neu (A, B, C)');
   await A.goto(BASE + '#/spiel-neu');
   await A.waitForSelector('.su-row');
-  const ids = Object.fromEntries(await A.$$eval('[data-act="member"]', (bs) => bs.map((b) => [b.querySelector('span').textContent.trim(), b.dataset.id])));
+  const ids = Object.fromEntries(await A.$$eval('[data-act="member"]', (bs) => bs.map((b) => [b.querySelector('.su-who-n').textContent.trim(), b.dataset.id])));
   const MA = ids['Franco Test'], MB = ids['Luka Test'], MC = ids['Tim Echt'];
   ok('Setup listet A, B, C', !!(MA && MB && MC), JSON.stringify(ids));
   for (const m of [MB, MC]) {

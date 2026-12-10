@@ -34,6 +34,12 @@ export default async function setupE2e({ browser, base: BASE }) {
   await S.goto(BASE + '#/spielen');
   await S.waitForSelector('.su-row');
   ok('K8 /spielen zeigt seit P8 das Setup (Nav „Spielen“)', (await S.locator('[data-act="member"]').count()) >= 3 && (await S.locator('.empty b').count()) === 0);
+  ok('Spielerwahl als Story-Reihe: eine Zeile, Namen sichtbar', await S.evaluate(() => {
+    const row = document.querySelector('.su-who'); const ps = [...document.querySelectorAll('.su-who .su-who-p')];
+    return !!row && ps.length >= 3 && new Set(ps.map((p) => Math.round(p.getBoundingClientRect().top))).size === 1
+      && ps.every((p) => (p.querySelector('.su-who-n')?.textContent || '').trim().length > 0) && document.documentElement.scrollWidth <= document.documentElement.clientWidth;
+  }));
+  await S.shot('setup-spielerwahl');
 
   // ---------------------------------------------------------------- Negativraum: kaputter/abgelaufener Entwurf
   const gid0 = await db('return state.groupId;');
@@ -46,7 +52,7 @@ export default async function setupE2e({ browser, base: BASE }) {
   await S.waitForSelector('.su-row');
   ok('Ungültiger Entwurf ⇒ bereinigt (eigenes Mitglied, Startleben 40)', (await S.locator('[data-act="member"][aria-pressed="true"]').count()) === 1
     && (await S.textContent('.su-lifebig')).trim() === '40', await S.textContent('.su-lifebig'));
-  const ids = Object.fromEntries(await S.$$eval('[data-act="member"]', (bs) => bs.map((b) => [b.querySelector('span').textContent.trim(), b.dataset.id])));
+  const ids = Object.fromEntries(await S.$$eval('[data-act="member"]', (bs) => bs.map((b) => [b.querySelector('.su-who-n').textContent.trim(), b.dataset.id])));
   const A = ids['Franco Test'], B = ids['Luka Test'], C = ids['Tim Echt'];
   ok('Setup listet A, B, C', !!(A && B && C), JSON.stringify(ids));
   ok('Eigenes Mitglied vorausgewählt', (await S.getAttribute(`[data-act="member"][data-id="${B}"]`, 'aria-pressed')) === 'true');
