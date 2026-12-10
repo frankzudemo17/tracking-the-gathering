@@ -102,6 +102,7 @@ export default async function tournamentPlay(el, { params, isStale }) {
         game.restamp(played());
         return { kind: 'conflict' };
       }
+      toast(tErr(e));
       return { kind: 'retry', msg: tErr(e) }; // offline o. Ä.: Spielstand bleibt, erneut eintragen möglich
     }
   }
