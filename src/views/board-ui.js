@@ -3,13 +3,15 @@
 
 export const MODES = /** @type {const} */ (['players', 'decks', 'salt']);
 export const RANGES = /** @type {const} */ (['all', '30d', 'year']);
+/** Wertung für Spieler/Decks: Punkte (Summe) oder Schnitt (Punktequote, stats.js playerAvgTable). */
+export const SCORES = /** @type {const} */ (['points', 'avg']);
 export const PREF_KEY = 'ttg.board';
 export const SALT_MAX = 5;
 
-/** @typedef {{ mode: 'players'|'decks'|'salt', range: 'all'|'30d'|'year' }} BoardPrefs */
+/** @typedef {{ mode: 'players'|'decks'|'salt', range: 'all'|'30d'|'year', score: 'points'|'avg' }} BoardPrefs */
 
 /**
- * Gemerkte Wahl lesen (sessionStorage; fehlt/kaputt ⇒ Spieler · Gesamt).
+ * Gemerkte Wahl lesen (sessionStorage; fehlt/kaputt ⇒ Spieler · Gesamt · Punkte).
  * @param {{ getItem: (k: string) => string|null }|null} store
  * @returns {BoardPrefs}
  */
@@ -19,7 +21,8 @@ export function readPrefs(store) {
   try { raw = JSON.parse(store?.getItem(PREF_KEY) || 'null'); } catch { raw = null; }
   const mode = MODES.includes(raw?.mode) ? raw.mode : 'players';
   const range = RANGES.includes(raw?.range) ? raw.range : 'all';
-  return { mode, range };
+  const score = SCORES.includes(raw?.score) ? raw.score : 'points';
+  return { mode, range, score };
 }
 
 /**
@@ -27,7 +30,7 @@ export function readPrefs(store) {
  * @param {BoardPrefs} prefs
  */
 export function writePrefs(store, prefs) {
-  try { store?.setItem(PREF_KEY, JSON.stringify({ mode: prefs.mode, range: prefs.range })); } catch { /* egal */ }
+  try { store?.setItem(PREF_KEY, JSON.stringify({ mode: prefs.mode, range: prefs.range, score: prefs.score })); } catch { /* egal */ }
 }
 
 /**

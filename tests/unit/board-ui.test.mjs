@@ -13,17 +13,19 @@ const memStore = (init = {}) => {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, m };
 };
 
-test('Wahl merken: Standard Spieler · Gesamt, kaputte Werte fallen zurück, Rundreise', async () => {
+test('Wahl merken: Standard Spieler · Gesamt · Punkte, kaputte Werte fallen zurück, Rundreise', async () => {
   const { readPrefs, writePrefs, PREF_KEY } = await ui();
-  assert.deepEqual(readPrefs(null), { mode: 'players', range: 'all' });
-  assert.deepEqual(readPrefs(memStore({ [PREF_KEY]: '{kaputt' })), { mode: 'players', range: 'all' });
-  assert.deepEqual(readPrefs(memStore({ [PREF_KEY]: '{"mode":"x","range":"30d"}' })), { mode: 'players', range: '30d' });
+  const D = { mode: 'players', range: 'all', score: 'points' };
+  assert.deepEqual(readPrefs(null), D);
+  assert.deepEqual(readPrefs(memStore({ [PREF_KEY]: '{kaputt' })), D);
+  assert.deepEqual(readPrefs(memStore({ [PREF_KEY]: '{"mode":"x","range":"30d","score":"y"}' })), { ...D, range: '30d' });
+  assert.deepEqual(readPrefs(memStore({ [PREF_KEY]: '{"mode":"decks","range":"all"}' })), { ...D, mode: 'decks' }, 'alter Stand ohne score ⇒ Punkte');
   const s = memStore();
-  writePrefs(s, { mode: 'salt', range: 'year' });
-  assert.deepEqual(readPrefs(s), { mode: 'salt', range: 'year' });
+  writePrefs(s, { mode: 'salt', range: 'year', score: 'avg' });
+  assert.deepEqual(readPrefs(s), { mode: 'salt', range: 'year', score: 'avg' });
   const throwing = { getItem() { throw new Error('gesperrt'); }, setItem() { throw new Error('gesperrt'); } };
-  assert.deepEqual(readPrefs(throwing), { mode: 'players', range: 'all' });
-  assert.doesNotThrow(() => writePrefs(throwing, { mode: 'decks', range: 'all' }));
+  assert.deepEqual(readPrefs(throwing), D);
+  assert.doesNotThrow(() => writePrefs(throwing, { mode: 'decks', range: 'all', score: 'points' }));
 });
 
 test('Testhaken __ttgNow wirkt nur auf localhost', async () => {
