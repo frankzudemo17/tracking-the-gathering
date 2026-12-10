@@ -324,6 +324,19 @@ export default async function turnierE2e({ browser, base: BASE }) {
       && m1b.winsA === 0 && m1b.winsB === 0 && m1b.status === 'running', `${await lifeBT(PA)} ${m1b.winsA}-${m1b.winsB}`);
     const lives = () => lifeBT(PA);
 
+    // Risiko „beide auf 0“: eigener K.O. abgebrochen, dann Gegner raus ⇒ nur „Unentschieden, neu spielen“, nichts eingetragen
+    await tapMinus(PA, MA, 20);
+    await PA.waitForSelector('.ko[data-stage="9"], .sheet-wrap [data-sheet="ko"]', { timeout: 25000 });
+    await PA.click(await PA.locator('.ko [data-ko="cancel"]').count() ? '.ko [data-ko="cancel"]' : '.sheet-wrap [data-sheet="ko"] [data-ko="back"]');
+    await PA.waitForFunction(() => !document.querySelector('.ko, .sheet-wrap'), null, { timeout: 10000 });
+    await knockTop(PA);
+    ok('Risiko beide auf 0: nur „Unentschieden, neu spielen“, kein Eintragen', await PA.locator('[data-testid="tn-draw-end"]').count() === 1
+      && await PA.locator('[data-testid="tn-enter"]').count() === 0, await text(PA, '[data-testid="tn-game-end"]'));
+    await PA.click('[data-testid="tn-draw-end"]');
+    await noSheet(PA);
+    const m1d = (await tdata(PA, tid)).matches.find((m) => m.id === mid);
+    ok('Risiko beide auf 0: neue Partie 20/20, nichts eingetragen', await lives() === '20/20' && m1d.winsA + m1d.winsB === 0, `${await lives()} ${m1d.winsA}-${m1d.winsB}`);
+
     const p0 = await phaseB();
     // Risiko „offline mitten im Match“: Eintragen scheitert ⇒ Fehler-Toast, Sheet bleibt, Leben bleiben, erneut eintragen geht
     await PA.waitForFunction(() => !document.querySelector('#toast:not([hidden])'), null, { timeout: 6000 }).catch(() => {});
