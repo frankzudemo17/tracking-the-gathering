@@ -81,3 +81,16 @@ test('F7 fieldStyle: Modus art ohne Tönung, color/commander getönt (135°-Stre
   assert.equal(fieldMode({ field_color: '#1F8A8A' }), 'color');
   assert.equal(fieldMode({}), 'art');
 });
+
+test('F10 Profilbild (10.12.2026): avatar zeigt das Profilbild des Spielers, ohne Bild das Commander-Bild, ungetönt', async () => {
+  const { fieldMode, effectiveMode, fieldImages, fieldStyle } = await fc();
+  const d = { field_mode: 'avatar', image_url: 'cmd.jpg', partner_image_url: 'p.jpg' };
+  assert.equal(fieldMode(d), 'avatar');
+  assert.equal(effectiveMode(d, true), 'avatar');
+  assert.equal(effectiveMode(d, false), 'art', 'ohne Profilbild ⇒ Commander-Bild');
+  assert.deepEqual(fieldImages(d, 'blob:av'), ['blob:av']);
+  assert.deepEqual(fieldImages(d, null), ['cmd.jpg', 'p.jpg']);
+  assert.deepEqual(fieldImages({ field_mode: 'art', image_url: 'cmd.jpg' }, 'blob:av'), ['cmd.jpg'], 'art bleibt Commander-Bild, auch mit Profilbild');
+  assert.equal(fieldStyle(['#2D6DB5'], 'nacht', 'avatar')['--field-bg'], 'none');
+  assert.equal(effectiveMode({ field_mode: 'color', field_color: '#1F8A8A' }, true), 'color');
+});

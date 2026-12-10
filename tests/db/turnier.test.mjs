@@ -175,6 +175,13 @@ check('K1 Rückwärts-Block: entfernt Tabellen, Funktionen und Publication-Eintr
     const src = fs.readFileSync(path.join(MIGRATIONS, FILE), 'utf8').replace(/\r\n/g, '\n');
     const m = src.match(/-- RÜCKWÄRTS-BEGINN\n([\s\S]*?)-- RÜCKWÄRTS-ENDE/);
     ok(m, 'Rückwärts-Block gefunden');
+    // spätere Migrationen zuerst zurücknehmen (neueste zuerst), dann diese — wie spielen.test X2
+    const later = fs.readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f > FILE).sort().reverse();
+    for (const f of later) {
+      const lm = fs.readFileSync(path.join(MIGRATIONS, f), 'utf8').replace(/\r\n/g, '\n').match(/-- RÜCKWÄRTS-BEGINN\n([\s\S]*?)-- RÜCKWÄRTS-ENDE/);
+      ok(lm, `Rückwärts-Block in ${f} gefunden`);
+      await d.exec(lm[1].split('\n').map((l) => l.replace(/^-- /, '')).join('\n'));
+    }
     await d.exec(m[1].split('\n').map((l) => l.replace(/^-- /, '')).join('\n'));
     const old = await freshDb({ until: FILE });
     const fns = async (x) => (await x.query(`select p.oid::regprocedure::text f, md5(prosrc) s from pg_proc p join pg_namespace n on n.oid = p.pronamespace

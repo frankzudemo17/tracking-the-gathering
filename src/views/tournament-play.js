@@ -5,7 +5,7 @@
 import { sb, must } from '../supabase.js';
 import { html, mount } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { loading, empty } from '../lib/parts.js';
+import { loading, empty, memberAvatarPath } from '../lib/parts.js';
 import { toast } from '../lib/ui.js';
 import { t } from '../i18n/index.js';
 import { go } from '../router.js';
@@ -114,6 +114,7 @@ export default async function tournamentPlay(el, { params, isStale }) {
       store: game.store,
       hash: `#/turnier/spiel/${matchId}`,
       names: new Map([[m.a, name('a')], [m.b, name('b')]]),
+      avatarPaths: new Map([m.a, m.b].map((mid) => [mid, memberAvatarPath(ppl.byId.get(mid) || {})])), // Profilbild als Feldhintergrund, wenn vorhanden
       need,
       wins: (/** @type {string} */ mid) => (mid === m.a ? wins('a') : mid === m.b ? wins('b') : 0),
       meta: () => t('tournament.counter.meta', { bo: m.bestOf, n: played() + 1 }),

@@ -5,15 +5,15 @@
 // Aktion ⇒ act() ⇒ recorder.push(events) + store.publish(state) ⇒ Felder neu zeichnen.
 // Render-Strategie: das Brett wird nur bei Layout-/Farbwechsel neu aufgebaut; jede Aktion
 // aktualisiert gezielt die Teile der Felder (Zahl, Abzeichen, Knöpfe), die Tippzonen bleiben stehen.
-import { sb, must, appUrl } from '../supabase.js';
+import { sb, must, appUrl, avatarUrls, avatarUrlsNow } from '../supabase.js';
 import { state as app } from '../state.js';
 import { html, mount, on, $, $$, busy } from '../lib/dom.js';
 import { icon } from '../lib/icons.js';
-import { empty, memberName } from '../lib/parts.js';
+import { empty, memberName, memberAvatarPath } from '../lib/parts.js';
 import { errText, sheet, toast, copyText } from '../lib/ui.js';
 import { sharedStore, takeFreshStart } from '../lib/game-store.js';
 import { appRand } from '../lib/rand.js';
-import { fieldMode, modeColors, fieldStyle, styleText } from '../lib/field-color.js';
+import { modeColors, fieldStyle, styleText, effectiveMode, fieldImages } from '../lib/field-color.js';
 import { act, isLethal, newlyLethal, canUndo, history, killerCandidates, results, starFoes, WINCONS, COUNTER_MAX, POISON_MAX } from '../game/engine.js';
 import { LAYOUTS, layoutFor } from '../game/layouts.js';
 import { roll } from '../game/rng.js';
@@ -111,11 +111,20 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
   }
   // Anzeigenamen wie überall in der App (Profilname bei Konten), nicht members.display_name
   let names = new Map();
-  if (T) names = T.names; // Turnier: Namen wie auf der Turnierseite, keine Abfrage
+  // Profilbild-Pfade je Spieler (Feld „Profilbild“, Franco 10.12.2026; im Turnier automatisch, wenn vorhanden)
+  /** @type {Map<string, string|null>} */
+  let avPaths = new Map();
+  if (T) { names = T.names; avPaths = T.avatarPaths || new Map(); } // Turnier: Namen wie auf der Turnierseite, keine Abfrage
   else try {
     const ms = await sb.from('members').select(MEMBER_SELECT).in('id', g.players.map((p) => p.member_id)).then(must);
     names = new Map(ms.map((m) => [m.id, memberName(m)]));
+    avPaths = new Map(ms.map((m) => [m.id, memberAvatarPath(m)]));
   } catch { /* Rückfall auf die Namen aus loadGame */ }
+  const pathList = [...avPaths.values()].filter(Boolean);
+  /** @type {Record<string, string|null>} */
+  let avUrls = pathList.length ? avatarUrlsNow(pathList) : {};
+  /** Profilbild-Adresse des Spielers, sonst null. */
+  const avatarOf = (mid) => { const pth = avPaths.get(mid); return pth ? avUrls[pth] || null : null; };
   if (isStale()) return;
 
   if (g.game.status !== 'live') {
@@ -166,8 +175,10 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
   // ---------- Felder
   function fieldHtml(p, sl) {
     const d = deckOf(p.id);
-    const st = d ? styleText(fieldStyle(modeColors(d), look, fieldMode(d))) : '';
-    const arts = [d?.image_url, d?.partner_image_url].filter(Boolean);
+    const av = avatarOf(p.id);
+    // Turnier ohne Deck: Profilbild als Hintergrund, wenn vorhanden; Commander: Modus des Decks ('avatar' ⇒ Profilbild)
+    const st = d ? styleText(fieldStyle(modeColors(d), look, effectiveMode(d, !!av))) : '';
+    const arts = d ? fieldImages(d, av) : T && av ? [av] : [];
     return html`<div class="lc-field" data-pid="${p.id}" style="grid-column:${sl.c} / span ${sl.cs};grid-row:${sl.r} / span ${sl.rs};${st}">
       <div class="lc-inner" style="${innerStyle(sl.rot)}">
         <div class="lc-art">${arts.map((u) => html`<i style="--img:${cssUrl(u)}"></i>`)}</div><div class="lc-tint"></div><div class="lc-scrim"></div>
@@ -758,9 +769,11 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
             <span class="lc-val num ${lim != null && r.value >= lim ? 'dead' : r.value ? 'hot' : ''}" data-val>${r.value}${lim != null ? html`<small>/${lim}</small>` : ''}</span>
             <button type="button" data-c="step" data-k="${r.key}" data-v="1" aria-label="${t('life.counters.moreOf', { label: lb })}">${icon('plus', 18)}</button></div></div>`;
       };
-      const mode = d ? fieldMode(d) : 'art';
+      const av = avatarOf(mid);
+      const mode = d ? effectiveMode(d, !!av) : 'art';
       const cols = d ? modeColors(d) : [];
-      const sw = mode === 'art' && d?.image_url ? `background:#000 ${cssUrl(d.image_url)} center 30% / cover` : `background:${cols[0] || 'var(--ln)'}`;
+      const sw = mode === 'avatar' ? `background:#000 ${cssUrl(av)} center 30% / cover`
+        : mode === 'art' && d?.image_url ? `background:#000 ${cssUrl(d.image_url)} center 30% / cover` : `background:${cols[0] || 'var(--ln)'}`;
       return html`<div class="su-sh-head"><span class="t"><h3>${nm(mid)}</h3><small>${cmdLine(d)}</small></span>
           <button type="button" class="btn small" data-c="done">${t('life.counters.done')}</button></div>
         <div class="lc-ctrs">${top.map(row)}</div>
@@ -769,7 +782,7 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
         ${d ? html`<span class="lc-hint">${t('life.counters.pinHint', { deck: d.short_name || shortCmd(d.commander_name) })}</span>` : ''}
         <div class="lc-chips">${FLAGS.map(([k, ic]) => html`<button type="button" class="lc-pill" data-c="flag" data-k="${k}" aria-pressed="${String(!!p[k])}">${icon(ic, 16)}${t(`life.counters.flags.${k}`)}</button>`)}</div>
         ${d ? html`<button type="button" class="lc-optrow" data-c="color"><span class="lc-sw" style="${sw}"></span><span class="grow">${t('setup.field.title')}</span>
-          <small>${t(mode === 'art' ? 'setup.field.art' : mode === 'commander' ? 'setup.field.commander' : 'setup.field.own')}</small>${icon('chevRight', 16)}</button>` : ''}
+          <small>${t(mode === 'art' ? 'setup.field.art' : mode === 'avatar' ? 'setup.field.avatar' : mode === 'commander' ? 'setup.field.commander' : 'setup.field.own')}</small>${icon('chevRight', 16)}</button>` : ''}
         ${p.out || s.finished ? '' : html`<button type="button" class="lc-optrow danger" data-c="out">${icon('skull', 18)}${t('life.counters.out')}</button>`}`;
     };
     sheet(t('life.counters.title', { name: nm(mid) }), html`<div class="su-sheet lc-ctrsheet" data-sheet="counters">${body()}</div>`, (sh, close) => {
@@ -801,7 +814,7 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
         }
         if (c === 'color' && d) {
           close();
-          openFieldColor(d, () => { if (!stopped) renderBoard(); }, { name: nm(mid), life: pl(mid).life, store });
+          openFieldColor(d, () => { if (!stopped) renderBoard(); }, { name: nm(mid), life: pl(mid).life, store, avatar: avatarOf(mid) });
           return;
         }
         if (c === 'out') { close(); koQueue.push({ mid, by: null, force: true }); nextKo(); }
@@ -1071,6 +1084,21 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVis);
   renderBoard();
+  // Profilbild-Adressen frisch halten (signierte Adressen laufen nach 60 min ab; avatarUrls liefert lokale
+  // Blob-Adressen oder neu signierte). Neu gezeichnet wird nur, wenn ein Feld wirklich ein Profilbild zeigt.
+  const showsAvatar = () => !!T || s.players.some((p) => deckOf(p.id)?.field_mode === 'avatar');
+  const AV_REFRESH_MS = 20 * 60 * 1000;
+  const refreshAvatars = () => {
+    if (stopped || !pathList.length) return;
+    avatarUrls(pathList).then((u) => {
+      const changed = Object.keys(u || {}).some((k) => (u[k] || null) !== (avUrls[k] || null));
+      avUrls = { ...avUrls, ...(u || {}) };
+      if (changed && showsAvatar() && !stopped && el.isConnected) renderBoard();
+    }, () => {});
+    const tm = setTimeout(() => { timers.delete(tm); refreshAvatars(); }, AV_REFRESH_MS);
+    timers.add(tm);
+  };
+  refreshAvatars();
   try {
     unsubLive = store.subscribe(id, onRemote, {
       onStatus: (st) => { if (st !== 'CATCHUP_ERROR') chan = st; menu?.live(); },
