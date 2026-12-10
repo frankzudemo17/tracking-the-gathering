@@ -68,8 +68,15 @@ export default async function tischE2e({ browser, base: BASE }) {
   ok('Deck Tymna vorhanden (Bracket 2, ohne Prüfung)', tymna?.bracket === 2 && !tymna.bracket_check, JSON.stringify(tymna));
 
   // ---------------------------------------------------------------- Kriterium 7a: Standards vorher/nachher
+  // Sitzplan erscheint erst ab 2 Spielern (10.12.2026): ohne ihn keine Layout-Knöpfe
+  const two = async () => {
+    ok('Sitzplan erst ab 2 Spielern', (await P.locator('[data-act="layout"]').count()) === 0 || (await P.locator('[data-act="member"][aria-pressed="true"]').count()) >= 2);
+    if ((await P.getAttribute(`[data-act="member"][data-id="${B}"]`, 'aria-pressed')) !== 'true') await P.click(`[data-act="member"][data-id="${B}"]`);
+    await P.waitForSelector('[data-act="layout"]');
+  };
   await P.goto(BASE + '#/spiel-neu');
   await P.waitForSelector('.su-row');
+  await two();
   ok('K7 ohne Einstellung: Startleben 40, Layout Seiten', (await P.textContent('.su-lifebig')).trim() === '40'
     && (await P.getAttribute('[data-act="layout"][data-l="seiten"]', 'aria-pressed')) === 'true');
 
@@ -105,6 +112,7 @@ export default async function tischE2e({ browser, base: BASE }) {
 
   await P.goto(BASE + '#/spiel-neu');
   await P.waitForSelector('.su-row');
+  await two();
   ok('K7 #/spiel-neu: Startleben 30 und Layout Rundum vorgewählt (trotz Entwurf vom ersten Besuch)', (await P.textContent('.su-lifebig')).trim() === '30'
     && (await P.getAttribute('[data-act="layout"][data-l="rundum"]', 'aria-pressed')) === 'true');
 

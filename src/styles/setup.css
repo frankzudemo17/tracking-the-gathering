@@ -15,6 +15,11 @@
 
 /* Chips (Spieler, Tischvorlage, Startleben) */
 .su-chips, .su-layouts { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Sitzplan erscheint erst ab 2 Spielern (Franco 10.12.2026) und klappt sanft auf */
+.su-seats-in { animation: su-seats-in .2s ease-out; }
+@keyframes su-seats-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .su-seats-in { animation: none; } }
+html[data-motion="reduce"] .su-seats-in { animation: none; }
 /* Spielerwahl als Story-Reihe (Variante A, 10.12.2026): eine Zeile zum Wischen, Name gut lesbar unter dem Kreis */
 .su-who { display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 6px 22px; scroll-padding-left: 22px; scrollbar-width: none; scroll-snap-type: x proximity; }
 .su-who::-webkit-scrollbar { display: none; }
