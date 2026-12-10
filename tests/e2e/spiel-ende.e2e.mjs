@@ -186,6 +186,13 @@ export default async function spielEndeE2e({ browser, base: BASE }) {
   await waitHash(Q, '#/rangliste');
   await Q.waitForSelector('#view .brd-body > *', { timeout: 10000 }).catch(() => {});
   ok('P12 S6 Rangliste ohne Neuladen: eine Zeile mit Punkten', /\d+\s*(P\.|Punkte)/.test(await Q.textContent('#view .brd-body').catch(() => '')));
+  // Schnitt (Punktequote, 10.12.): Umschalter da, Standard Punkte; „Schnitt“ zeigt Prozent oder „noch k Spiele“
+  ok('Schnitt: Umschalter Punkte · Schnitt, Standard Punkte', (await Q.getAttribute('#view [data-score="points"]', 'aria-pressed').catch(() => null)) === 'true');
+  await Q.click('#view [data-score="avg"]');
+  await Q.waitForSelector('#view [data-score="avg"][aria-pressed="true"]', { timeout: 5000 }).catch(() => {});
+  ok('Schnitt: zeigt Prozent oder fehlende Spiele', /\d\s*%|noch \d+ Spiel/.test(await Q.textContent('#view .brd-body').catch(() => '')));
+  await Q.shot('rangliste-schnitt');
+  await Q.click('#view [data-score="points"]');
   await Q.click('nav.nav a[href="#/historie"]');
   await waitHash(Q, '#/historie');
   await Q.waitForSelector(`#view a[href="#/partie/${g}"]`, { timeout: 10000 }).catch(() => {});

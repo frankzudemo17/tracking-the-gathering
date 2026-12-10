@@ -160,10 +160,12 @@ function tally(c, keyOf) {
     if (!isNum(p.place)) continue;
     const key = keyOf(p);
     if (key == null) continue;
-    const a = acc.get(key) || { games: 0, wins: 0, points: 0, placeSum: 0 };
+    const a = acc.get(key) || { games: 0, wins: 0, points: 0, placeSum: 0, quotaSum: 0 };
+    const n = c.n(p.gameId);
     a.games++;
     if (p.place === 1) a.wins++;
-    a.points += placePoints(c.n(p.gameId), p.place);
+    a.points += placePoints(n, p.place);
+    if (isNum(n) && n > 0) a.quotaSum += placePoints(n, p.place) / n;
     a.placeSum += p.place;
     acc.set(key, a);
   }
@@ -193,6 +195,50 @@ export function playerTable(data) {
 export function deckTable(data) {
   const c = ctx(data);
   return /** @type {DeckTableRow[]} */ (table(c, 'deckId', (p) => p.deckId, c.deck));
+}
+
+// ---------------------------------------------------------------------------
+// Schnitt (Punktequote, Franco 10.12.2026): je Spiel Punkte ÷ Punkte für einen Sieg (placePoints(n, p) / n),
+// Mittel über die Spiele im Zeitraum. Ein Sieg ist immer 100 %, unabhängig von der Tischgröße; viel spielen
+// allein hebt nicht. Gewertet ab AVG_MIN_GAMES Spielen, darunter „noch k Spiele“.
+
+export const AVG_MIN_GAMES = 5;
+const QUOTA_EPS = 1e-9;
+
+/** @typedef {{ games: number, wins: number, points: number, quota: number, winRate: number, avgPlace: number, rank: number, missing: number }} AvgRowBase */
+
+const standingAvg = (a, b) => (Math.abs(b.quota - a.quota) > QUOTA_EPS ? b.quota - a.quota : 0) || b.games - a.games || b.wins - a.wins;
+
+function avgTable(c, keyField, keyOf, nameOf, min) {
+  const all = [...tally(c, keyOf)].map(([key, a]) => ({
+    [keyField]: key, games: a.games, wins: a.wins, points: a.points, quota: a.quotaSum / a.games,
+    winRate: a.wins / a.games, avgPlace: a.placeSum / a.games, rank: 0, missing: Math.max(0, min - a.games),
+  }));
+  const byName = (a, b) => COLLATOR.compare(nameOf(a[keyField]), nameOf(b[keyField])) || cmpStr(a[keyField], b[keyField]);
+  const ranked = all.filter((r) => r.missing === 0).sort((a, b) => standingAvg(a, b) || byName(a, b));
+  rankRows(ranked, (a, b) => standingAvg(a, b) === 0);
+  const pending = all.filter((r) => r.missing > 0).sort((a, b) => a.missing - b.missing || byName(a, b));
+  return { ranked, pending };
+}
+
+/**
+ * Rangliste nach Schnitt (Punktequote). ranked = ab `min` Spielen, nach Quote; pending = darunter, nach fehlenden Spielen.
+ * @param {GroupData} data @param {{ min?: number }} [o]
+ * @returns {{ ranked: (AvgRowBase & { memberId: string })[], pending: (AvgRowBase & { memberId: string })[] }}
+ */
+export function playerAvgTable(data, { min = AVG_MIN_GAMES } = {}) {
+  const c = ctx(data);
+  const gone = new Set((data.members || []).filter((m) => m.removed).map((m) => m.id));
+  return /** @type {any} */ (avgTable(c, 'memberId', (p) => (gone.has(p.memberId) ? null : p.memberId), c.name, min));
+}
+
+/**
+ * @param {GroupData} data @param {{ min?: number }} [o]
+ * @returns {{ ranked: (AvgRowBase & { deckId: string })[], pending: (AvgRowBase & { deckId: string })[] }}
+ */
+export function deckAvgTable(data, { min = AVG_MIN_GAMES } = {}) {
+  const c = ctx(data);
+  return /** @type {any} */ (avgTable(c, 'deckId', (p) => p.deckId, c.deck, min));
 }
 
 /**
