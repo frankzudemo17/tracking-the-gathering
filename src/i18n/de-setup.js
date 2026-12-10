@@ -52,6 +52,7 @@ export default {
     artSub: 'Bild ungetönt · Standard',
     avatar: 'Profilbild',
     avatarSub: 'Bild von {name} · ungetönt',
+    avatarNone: 'Eingestellt ist „Profilbild“. {name} hat keins, deshalb zeigt das Feld das Commander-Bild.',
     commander: 'Commander-Farben',
     own: 'Eigene Farbe',
     saveFailed: 'Feldfarbe nicht gespeichert.',

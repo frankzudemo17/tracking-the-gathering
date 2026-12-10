@@ -52,6 +52,7 @@ export default {
     artSub: 'Art untinted · default',
     avatar: 'Profile picture',
     avatarSub: 'Picture of {name} · untinted',
+    avatarNone: '“Profile picture” is set. {name} has none, so the field shows the commander art.',
     commander: 'Commander colours',
     own: 'Own colour',
     saveFailed: 'Field colour not saved.',

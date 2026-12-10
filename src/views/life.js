@@ -1084,14 +1084,21 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
   window.addEventListener('hashchange', onHash);
   document.addEventListener('visibilitychange', onVis);
   renderBoard();
-  // Profilbilder, die noch keine Adresse haben, nachladen und das Brett einmal neu zeichnen
-  if (pathList.some((pth) => !(pth in avUrls))) {
+  // Profilbild-Adressen frisch halten (signierte Adressen laufen nach 60 min ab; avatarUrls liefert lokale
+  // Blob-Adressen oder neu signierte). Neu gezeichnet wird nur, wenn ein Feld wirklich ein Profilbild zeigt.
+  const showsAvatar = () => !!T || s.players.some((p) => deckOf(p.id)?.field_mode === 'avatar');
+  const AV_REFRESH_MS = 20 * 60 * 1000;
+  const refreshAvatars = () => {
+    if (stopped || !pathList.length) return;
     avatarUrls(pathList).then((u) => {
-      const fresh = Object.keys(u || {}).some((k) => u[k] && !avUrls[k]);
+      const changed = Object.keys(u || {}).some((k) => (u[k] || null) !== (avUrls[k] || null));
       avUrls = { ...avUrls, ...(u || {}) };
-      if (fresh && !stopped && el.isConnected) renderBoard();
+      if (changed && showsAvatar() && !stopped && el.isConnected) renderBoard();
     }, () => {});
-  }
+    const tm = setTimeout(() => { timers.delete(tm); refreshAvatars(); }, AV_REFRESH_MS);
+    timers.add(tm);
+  };
+  refreshAvatars();
   try {
     unsubLive = store.subscribe(id, onRemote, {
       onStatus: (st) => { if (st !== 'CATCHUP_ERROR') chan = st; menu?.live(); },

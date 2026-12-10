@@ -130,7 +130,8 @@ export default async function setup(el, { isStale }) {
     const rot = (r) => (r === 90 || r === -90 || r === 180 ? `transform:rotate(${r}deg)` : '');
     const cells = s.sel.map((id, i) => {
       const sl = L.slots[i]; const d = decks.get(s.deck[id]);
-      const img = d ? fieldImages(d, avatarFor(id))[0] : null;
+      const av = avatarFor(id);
+      const img = d ? (effectiveMode(d, !!av) === 'avatar' ? av : d.image_url || null) : null; // sonst wie bisher nur das Commander-Bild
       const art = img ? `--img:${cssUrl(img)};` : '';
       return html`<button type="button" data-act="swap" data-i="${i}" aria-pressed="${String(s.swap === i)}" aria-label="${t('setup.seat', { n: i + 1, name: name(id) })}"
         class="${img ? '' : 'nodeck'}" style="grid-column:${sl.c} / span ${sl.cs};grid-row:${sl.r} / span ${sl.rs};${art}">
@@ -337,7 +338,8 @@ export function openFieldColor(d, onChange, { name = '', life = 40, store = shar
   let chain = Promise.resolve();
   const look = document.documentElement.dataset.theme || 'nacht';
   const body = () => {
-    const mode = effectiveMode(d, !!avatar); // 'avatar' ohne Profilbild zeigt das Commander-Bild
+    const mode = effectiveMode(d, !!avatar); // was das Feld zeigt: 'avatar' ohne Profilbild zeigt das Commander-Bild
+    const sel = fieldMode(d); // was gespeichert ist (Häkchen) — ein Tipp auf „Commander-Bild“ soll 'avatar' nicht still überschreiben
     const own = mode === 'color' ? d.field_color : null;
     const st = fieldStyle(mode === 'color' ? fieldColors(d) : commanderColors(d), look, mode);
     const cmdCols = commanderColors(d);
@@ -346,12 +348,13 @@ export function openFieldColor(d, onChange, { name = '', life = 40, store = shar
         <button type="button" class="btn small" data-act="done">${t('setup.field.done')}</button></div>
       <div class="su-preview" style="${styleText(st)}">${artLayers(d, avatar)}<div class="su-tint"></div><div class="su-scrim"></div>
         <div class="pv"><b>${name}</b><span class="n num">${life}</span></div></div>
-      <button type="button" class="su-opt" data-mode="art" aria-pressed="${String(mode === 'art')}"><span class="sw art" style="${d.image_url ? `--img:${cssUrl(d.image_url)}` : ''}"></span>
-        <span class="grow"><b>${t('setup.field.art')}</b><small>${t('setup.field.artSub')}</small></span>${mode === 'art' ? icon('check', 20) : ''}</button>
-      ${avatar ? html`<button type="button" class="su-opt" data-mode="avatar" aria-pressed="${String(mode === 'avatar')}"><span class="sw art" style="--img:${cssUrl(avatar)}"></span>
-        <span class="grow"><b>${t('setup.field.avatar')}</b><small>${t('setup.field.avatarSub', { name })}</small></span>${mode === 'avatar' ? icon('check', 20) : ''}</button>` : ''}
-      <button type="button" class="su-opt" data-mode="commander" aria-pressed="${String(mode === 'commander')}"><span class="sw" style="background:${fieldBg(cmdCols, 100)}"></span>
-        <span class="grow"><b>${t('setup.field.commander')}</b><small>${manaNames}</small></span>${mode === 'commander' ? icon('check', 20) : ''}</button>
+      <button type="button" class="su-opt" data-mode="art" aria-pressed="${String(sel === 'art')}"><span class="sw art" style="${d.image_url ? `--img:${cssUrl(d.image_url)}` : ''}"></span>
+        <span class="grow"><b>${t('setup.field.art')}</b><small>${t('setup.field.artSub')}</small></span>${sel === 'art' ? icon('check', 20) : ''}</button>
+      ${avatar ? html`<button type="button" class="su-opt" data-mode="avatar" aria-pressed="${String(sel === 'avatar')}"><span class="sw art" style="--img:${cssUrl(avatar)}"></span>
+        <span class="grow"><b>${t('setup.field.avatar')}</b><small>${t('setup.field.avatarSub', { name })}</small></span>${sel === 'avatar' ? icon('check', 20) : ''}</button>`
+    : sel === 'avatar' ? html`<p class="su-mu su-small" data-avatar-none>${t('setup.field.avatarNone', { name })}</p>` : ''}
+      <button type="button" class="su-opt" data-mode="commander" aria-pressed="${String(sel === 'commander')}"><span class="sw" style="background:${fieldBg(cmdCols, 100)}"></span>
+        <span class="grow"><b>${t('setup.field.commander')}</b><small>${manaNames}</small></span>${sel === 'commander' ? icon('check', 20) : ''}</button>
       <span class="su-eyebrow">${t('setup.field.own')}</span>
       <div class="su-palette">${PALETTE.map((c, i) => html`<button type="button" data-mode="color" data-c="${c}" aria-pressed="${String(own === c)}" aria-label="${t(`setup.colors.${PALETTE_KEYS[i]}`)}">
         <i style="background:${c}">${own === c ? icon('check', 20) : ''}</i>${t(`setup.colors.${PALETTE_KEYS[i]}`)}</button>`)}</div>`;
