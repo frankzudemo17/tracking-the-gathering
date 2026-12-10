@@ -47,13 +47,13 @@ export function fmtDuration(/** @type {number} */ min) {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-/** „10 Matches · ca. 4 h 10 min · höchstens 2 Handys gleichzeitig“ aus estimate(n, cfg). */
+/** „10 Matches · ca. 4 h 10 min · bis zu 2 Matches gleichzeitig“ aus estimate(n, cfg); läuft ohnehin nur
+ * ein Match zur Zeit (z. B. 3 Spieler in einer Gruppe), entfällt der Teil „gleichzeitig“. */
 export function estimateText(/** @type {{ matches: number, minutes: number, parallel: number }} */ e) {
-  return t('tournament.create.estimate', {
-    matches: plural('tournament.create.matches', e.matches),
-    time: fmtDuration(e.minutes),
-    phones: plural('tournament.create.phones', e.parallel),
-  });
+  const matches = plural('tournament.create.matches', e.matches);
+  const time = fmtDuration(e.minutes);
+  if (e.parallel <= 1) return t('tournament.create.estimateSerial', { matches, time });
+  return t('tournament.create.estimate', { matches, time, parallel: plural('tournament.create.matches', e.parallel) });
 }
 
 /** Entsteht ein Halbfinale mit zwei echten Matches (dann ist „Spiel um Platz 3“ wirksam)? */

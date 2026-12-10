@@ -29,10 +29,17 @@ test('Anlegen n=6: Empfehlung gko 2×3, Top 2 je Gruppe, Halbfinale + Spiel um P
   );
 });
 
-test('Anlegen n=6: Schätzungstext „10 Matches · ca. 4 h 10 min · höchstens 2 Handys gleichzeitig“', async () => {
+test('Anlegen n=6: Schätzungstext „10 Matches · ca. 4 h 10 min · bis zu 2 Matches gleichzeitig“', async () => {
   const { initialConfig, estimateText } = await ui();
   const { estimate } = await eng();
-  assert.equal(estimateText(estimate(6, initialConfig(6))), '10 Matches · ca. 4 h 10 min · höchstens 2 Handys gleichzeitig');
+  assert.equal(estimateText(estimate(6, initialConfig(6))), '10 Matches · ca. 4 h 10 min · bis zu 2 Matches gleichzeitig');
+});
+
+test('Anlegen n=8 (2 Vierergruppen): „bis zu 4 Matches gleichzeitig“; nur ein Match zur Zeit ⇒ kein „gleichzeitig“', async () => {
+  const { initialConfig, estimateText } = await ui();
+  const { estimate } = await eng();
+  assert.match(estimateText(estimate(8, initialConfig(8))), /· bis zu 4 Matches gleichzeitig$/);
+  assert.equal(estimateText({ matches: 3, minutes: 150, parallel: 1 }), '3 Matches · ca. 2 h 30 min');
 });
 
 test('Anlegen n=3: Empfehlung rr mit Finale Top 2; Stufen „Jeder gegen jeden“ und „Finale“', async () => {
