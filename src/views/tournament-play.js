@@ -85,7 +85,7 @@ export default async function tournamentPlay(el, { params, isStale }) {
     names: { [m.a]: name('a'), [m.b]: name('b') }, played: played(), now: Date.now(),
   });
 
-  /** Partie eintragen ⇒ 'next' (neue Partie) · 'done' (Match fertig) · 'conflict' (Stand bleibt) · 'retry' (Netz, Sheet bleibt). */
+  /** Partie eintragen ⇒ 'next' (neue Partie, auch wenn ein anderes Handy schon eingetragen hat) · 'done' (Match fertig) · 'retry' (Netz/unklar, Sheet bleibt). */
   async function report(/** @type {string} */ winnerId) {
     try {
       m = await tstore().reportGame(matchId, winnerId, played());
@@ -94,13 +94,14 @@ export default async function tournamentPlay(el, { params, isStale }) {
     } catch (e) {
       const code = /** @type {any} */ (e)?.code;
       if (code === 'conflict' || code === 'match_done') {
+        // Ein anderes Handy hat inzwischen eingetragen. Diese Partie gilt als eingetragen ⇒ neue Partie
+        // (nie dieselbe Partie ein zweites Mal werten; falsches Ergebnis korrigiert die Leitung).
         const fresh = await tstore().get(tourId).catch(() => null);
         const fm = fresh?.matches.find((/** @type {any} */ x) => x.id === matchId);
-        toast(t('tournament.counter.conflict'));
-        if (fm) m = fm;
-        if (m.status === 'done') return { kind: 'done' };
-        game.restamp(played());
-        return { kind: 'conflict' };
+        if (!fm) { toast(t('tournament.counter.conflict')); return { kind: 'retry', msg: t('tournament.counter.conflict') }; }
+        m = fm;
+        toast(t('tournament.counter.enteredElsewhere'));
+        return { kind: m.status === 'done' ? 'done' : 'next' };
       }
       toast(tErr(e));
       return { kind: 'retry', msg: tErr(e) }; // offline o. Ä.: Spielstand bleibt, erneut eintragen möglich

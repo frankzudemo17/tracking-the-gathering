@@ -210,6 +210,7 @@ export default {
     drawDone: 'Game will be replayed',
     toTournament: 'To tournament',
     entered: 'Game recorded for {name}',
+    enteredElsewhere: 'Already entered on another phone. New game.',
     conflict: 'The score was changed on another phone',
     wins2: '{name} wins {a}–{b}',
     resultSub: '{format} · {slot}',

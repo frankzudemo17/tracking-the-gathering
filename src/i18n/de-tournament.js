@@ -212,6 +212,7 @@ export default {
     drawDone: 'Partie wird neu gespielt',
     toTournament: 'Zum Turnier',
     entered: 'Partie an {name} eingetragen',
+    enteredElsewhere: 'Schon auf einem anderen Handy eingetragen. Neue Partie.',
     conflict: 'Der Stand wurde auf einem anderen Handy geändert',
     wins2: '{name} gewinnt {a}–{b}',
     resultSub: '{format} · {slot}',

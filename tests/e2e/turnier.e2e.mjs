@@ -77,7 +77,7 @@ export default async function turnierE2e({ browser, base: BASE }) {
   }, gid);
   /** Turnier-Abo der Seite verbunden (Kanal tournament:<id> im Zustand joined)? */
   const joined = (P) => P.evaluate(async () => (await import('/src/supabase.js')).sb.getChannels().some((c) => /tournament:/.test(c.topic) && c.state === 'joined'));
-  const CONFLICT = 'Der Stand wurde auf einem anderen Handy geändert';
+  const ELSEWHERE = 'Schon auf einem anderen Handy eingetragen';
 
   // ---------------------------------------------------------------- T3: Helfer für den Lifecounter
   const field = (id) => `.lc-field[data-pid="${id}"]`;
@@ -412,7 +412,7 @@ export default async function turnierE2e({ browser, base: BASE }) {
     await PB.waitForSelector('[data-testid="tn-result"]', { timeout: 15000 });
     const badBefore = PA.bad.length;
     await PA.click('[data-testid="tn-enter"]');
-    const toast = await until(async () => (await PA.locator(`text=${CONFLICT}`).count()) > 0, 10000, 100);
+    const toast = await until(async () => (await PA.locator(`text=${ELSEWHERE}`).count()) > 0, 10000, 100);
     ok('K4 zweites Handy: Hinweis-Toast', !!toast);
     const d2 = await tdata(PA, tid);
     const bc2 = d2.matches.find((m) => m.id === bc.id);
@@ -435,7 +435,7 @@ export default async function turnierE2e({ browser, base: BASE }) {
     const fin = await until(async () => (await tdata(PA, tid)).matches.find((m) => m.slot === 'F' && m.a && m.b), 15000);
     ok('K3 Finale gesetzt: A gegen B', !!fin && [fin.a, fin.b].includes(MA) && [fin.a, fin.b].includes(MB), JSON.stringify(fin));
     // T3 K4 Finale Bo3 auf zwei Handys: B trägt Partie 1 für sich ein ⇒ A (alter Stand) bekommt den Konflikt,
-    // Spielstand bleibt; A trägt über das Menü erneut ein ⇒ Partie 3 mit 20 ⇒ A gewinnt 2–1 ⇒ Ergebnis
+    // Partie gilt als eingetragen ⇒ A startet Partie 2 (nie doppelt werten); A gewinnt Partie 2 und 3 ⇒ 2–1 ⇒ Ergebnis
     await PA.goto(BASE + '#/start'); await waitHash(PA, '#/start');
     await PA.waitForSelector('[data-testid="tn-card-start"]', { timeout: 15000 });
     await PA.click('[data-testid="tn-card-start"]');
@@ -455,20 +455,23 @@ export default async function turnierE2e({ browser, base: BASE }) {
     await PB.goto(TURL); await PB.waitForSelector('[data-testid="tn-page"]');
     await knockTop(PA);
     await PA.click('[data-testid="tn-enter"]');
-    ok('T3 K4 Konflikt: Hinweis-Toast auf A', !!await until(async () => (await PA.locator(`text=${CONFLICT}`).count()) > 0, 10000, 100));
+    ok('T3 K4 Konflikt: Hinweis auf A „schon eingetragen“', !!await until(async () => (await PA.locator(`text=${ELSEWHERE}`).count()) > 0, 10000, 100));
     await noSheet(PA);
     const fc = (await tdata(PA, tid)).matches.find((m) => m.id === fin.id);
-    ok('T3 K4 Konflikt: Spielstand bleibt (20/0), Punkt für B nachgeladen, nichts doppelt',
-      await lifeBT(PA) === '20/0' && fc.winsA + fc.winsB === 1 && await PA.locator(`${field(MB)} .lc-wins i.on`).count() === 1, `${await lifeBT(PA)} ${fc.winsA}-${fc.winsB}`);
+    ok('T3 K4 Konflikt: Partie gilt als eingetragen ⇒ neue Partie 20/20, nur eine Partie gewertet (für B), nichts doppelt',
+      await lifeBT(PA) === '20/20' && fc.winsA + fc.winsB === 1 && await PA.locator(`${field(MB)} .lc-wins i.on`).count() === 1, `${await lifeBT(PA)} ${fc.winsA}-${fc.winsB}`);
     PA.bad.splice(0, PA.bad.length, ...PA.bad.filter((x) => !/^400 .*\/rest\/v1\/rpc\/report_game$/.test(x)));
     await menuOpen(PA, 'zug');
-    await PA.click('[data-testid="tn-enter-open"]');
-    await PA.waitForSelector('[data-testid="tn-game-end"]');
+    const headA2 = await text(PA, '[data-testid="tn-counter-menu"]');
+    ok('T3 K4 nach Konflikt: „Bo3 · Partie 2“', headA2.includes('Bo3 · Partie 2'), headA2);
+    await closeSheet(PA);
+    // Partie 2: A gewinnt ⇒ 1–1, Partie 3
+    await knockTop(PA);
     await PA.click('[data-testid="tn-enter"]');
     await PA.waitForFunction(() => !document.querySelector('[data-testid="tn-game-end"]'), null, { timeout: 15000 });
     await menuOpen(PA, 'zug');
     const headA = await text(PA, '[data-testid="tn-counter-menu"]');
-    ok('T3 K4 erneut eingetragen ⇒ Partie 3 mit 20/20, Stand 1–1', await lifeBT(PA) === '20/20' && headA.includes('Bo3 · Partie 3') && headA.includes('1–1'), `${await lifeBT(PA)} ${headA}`);
+    ok('T3 K4 Partie 2 für A ⇒ Partie 3 mit 20/20, Stand 1–1', await lifeBT(PA) === '20/20' && headA.includes('Bo3 · Partie 3') && headA.includes('1–1'), `${await lifeBT(PA)} ${headA}`);
     await closeSheet(PA);
     await knockTop(PA);
     await PA.click('[data-testid="tn-enter"]');
