@@ -14,7 +14,7 @@ import { memberName, memberAvatarPath, pathAvatar } from '../lib/parts.js';
 import { errText, sheet, toast } from '../lib/ui.js';
 import { sharedStore } from '../lib/game-store.js';
 import {
-  PALETTE, PALETTE_KEYS, COLORLESS, commanderColors, fieldColors, fieldMode, modeColors, fieldBg, fieldStyle, styleText, swatchBg, frameColor,
+  PALETTE, PALETTE_KEYS, COLORLESS, commanderColors, fieldColors, fieldMode, effectiveMode, fieldImages, modeColors, fieldBg, fieldStyle, styleText, swatchBg, frameColor,
 } from '../lib/field-color.js';
 import { LAYOUTS, layoutFor } from '../game/layouts.js';
 import { STAR_PLAYERS } from '../game/engine.js';
@@ -38,8 +38,8 @@ const cssUrl = (u) => `url('${String(u).replace(/'/g, '%27')}')`;
 /** Query-Teil des Hash (#/spiel-neu?deck=…&fuer=…) — der Router ignoriert ihn. */
 function hashQuery() { return new URLSearchParams(location.hash.split('?')[1] || ''); }
 
-/** Commander-Bild(er) als Ebenen, Partner geteilt. */
-const artLayers = (d) => html`<div class="su-art">${[d?.image_url, d?.partner_image_url].filter(Boolean).map((u) => html`<i style="--img:${cssUrl(u)}"></i>`)}</div>`;
+/** Feldbild(er) als Ebenen: Profilbild (Modus 'avatar' mit Bild) oder Commander + Partner geteilt. */
+const artLayers = (d, avatar = null) => html`<div class="su-art">${fieldImages(d, avatar).map((u) => html`<i style="--img:${cssUrl(u)}"></i>`)}</div>`;
 
 export default async function setup(el, { isStale }) {
   const gid = state.groupId;
@@ -59,6 +59,8 @@ export default async function setup(el, { isStale }) {
   const avPaths = members.map(memberAvatarPath).filter(Boolean);
   /** @type {Record<string, string|null>} */
   let avUrls = avPaths.length ? avatarUrlsNow(avPaths) : {};
+  /** Profilbild-Adresse des Spielers (für Feld „Profilbild“), sonst null. */
+  const avatarFor = (mid) => { const p = memberAvatarPath(byId.get(mid) || {}); return p ? avUrls[p] || null : null; };
 
   // ---------- Zustand (Entwurf wiederherstellen, Rückkehr vom Umweg einarbeiten)
   // roll = letzter übernommener Startwurf (P9) { key: Sitzbelegung, startRoll } ⇒ roll-Ereignis beim Start
@@ -128,9 +130,10 @@ export default async function setup(el, { isStale }) {
     const rot = (r) => (r === 90 || r === -90 || r === 180 ? `transform:rotate(${r}deg)` : '');
     const cells = s.sel.map((id, i) => {
       const sl = L.slots[i]; const d = decks.get(s.deck[id]);
-      const art = d?.image_url ? `--img:${cssUrl(d.image_url)};` : '';
+      const img = d ? fieldImages(d, avatarFor(id))[0] : null;
+      const art = img ? `--img:${cssUrl(img)};` : '';
       return html`<button type="button" data-act="swap" data-i="${i}" aria-pressed="${String(s.swap === i)}" aria-label="${t('setup.seat', { n: i + 1, name: name(id) })}"
-        class="${d?.image_url ? '' : 'nodeck'}" style="grid-column:${sl.c} / span ${sl.cs};grid-row:${sl.r} / span ${sl.rs};${art}">
+        class="${img ? '' : 'nodeck'}" style="grid-column:${sl.c} / span ${sl.cs};grid-row:${sl.r} / span ${sl.rs};${art}">
         <span class="lab" style="${rot(sl.rot)}"><small>${i + 1}</small><b>${name(id)}</b></span></button>`;
     });
     const desc = t(`setup.layoutDesc.${s.layout}`);
@@ -140,8 +143,10 @@ export default async function setup(el, { isStale }) {
       <p>${desc}${two ? html`<br><br>${t('setup.twoAuto')}` : ''}</p></div>`;
   }
 
-  function swatchHtml(d) {
-    const mode = fieldMode(d);
+  function swatchHtml(d, mid) {
+    const av = avatarFor(mid);
+    const mode = effectiveMode(d, !!av);
+    if (mode === 'avatar') return html`<span class="su-swatch art" style="--img:${cssUrl(av)}"></span>`;
     if (mode === 'art' && d.image_url) return html`<span class="su-swatch art" style="--img:${cssUrl(d.image_url)}"></span>`;
     const cols = modeColors(d);
     return html`<span class="su-swatch" style="background:${swatchBg(cols)};--ring:${frameColor(cols[0])}"></span>`;
@@ -152,7 +157,7 @@ export default async function setup(el, { isStale }) {
     const startsHere = s.sel.length >= 2 && i === firstSeat();
     let deckUi;
     if (d) {
-      deckUi = html`<button type="button" class="su-swatch-btn" data-act="color" data-mid="${id}" aria-label="${t('setup.colorFor', { name: name(id) })}">${swatchHtml(d)}</button>
+      deckUi = html`<button type="button" class="su-swatch-btn" data-act="color" data-mid="${id}" aria-label="${t('setup.colorFor', { name: name(id) })}">${swatchHtml(d, id)}</button>
         <button type="button" class="su-deckbtn" data-act="pick" data-mid="${id}" aria-haspopup="dialog" aria-label="${t('setup.changeDeck', { name: name(id) })}">
           <span class="thumb" style="${d.image_url ? `--img:${cssUrl(d.image_url)}` : ''}"></span>
           <span class="t"><span>${d.short_name || d.commander_name}</span><span class="pips">${d.color_identity?.length
@@ -310,7 +315,7 @@ export default async function setup(el, { isStale }) {
   function openColor(mid) {
     const d = decks.get(s.deck[mid]);
     if (!d) return;
-    openFieldColor(d, render, { name: name(mid), life: s.life, store });
+    openFieldColor(d, render, { name: name(mid), life: s.life, store, avatar: avatarFor(mid) });
   }
 
   render();
@@ -327,22 +332,24 @@ export default async function setup(el, { isStale }) {
  * store.setFieldColor gespeichert; scheitert das, wird zurückgedreht. `onChange()` nach jeder
  * Änderung (auch beim Zurückdrehen). opts: name/life für Untertitel und Vorschau.
  */
-export function openFieldColor(d, onChange, { name = '', life = 40, store = sharedStore(sb) } = {}) {
+export function openFieldColor(d, onChange, { name = '', life = 40, store = sharedStore(sb), avatar = null } = {}) {
   if (!d) return;
   let chain = Promise.resolve();
   const look = document.documentElement.dataset.theme || 'nacht';
   const body = () => {
-    const mode = fieldMode(d);
+    const mode = effectiveMode(d, !!avatar); // 'avatar' ohne Profilbild zeigt das Commander-Bild
     const own = mode === 'color' ? d.field_color : null;
     const st = fieldStyle(mode === 'color' ? fieldColors(d) : commanderColors(d), look, mode);
     const cmdCols = commanderColors(d);
     const manaNames = (d.color_identity?.length ? d.color_identity : ['C']).map((c) => t(`setup.mana.${c}`)).join(', ');
     return html`<div class="su-sh-head"><span class="t"><h3>${t('setup.field.title')}</h3><small>${t('setup.field.sub', { name, deck: d.short_name || d.commander_name })}</small></span>
         <button type="button" class="btn small" data-act="done">${t('setup.field.done')}</button></div>
-      <div class="su-preview" style="${styleText(st)}">${artLayers(d)}<div class="su-tint"></div><div class="su-scrim"></div>
+      <div class="su-preview" style="${styleText(st)}">${artLayers(d, avatar)}<div class="su-tint"></div><div class="su-scrim"></div>
         <div class="pv"><b>${name}</b><span class="n num">${life}</span></div></div>
       <button type="button" class="su-opt" data-mode="art" aria-pressed="${String(mode === 'art')}"><span class="sw art" style="${d.image_url ? `--img:${cssUrl(d.image_url)}` : ''}"></span>
         <span class="grow"><b>${t('setup.field.art')}</b><small>${t('setup.field.artSub')}</small></span>${mode === 'art' ? icon('check', 20) : ''}</button>
+      ${avatar ? html`<button type="button" class="su-opt" data-mode="avatar" aria-pressed="${String(mode === 'avatar')}"><span class="sw art" style="--img:${cssUrl(avatar)}"></span>
+        <span class="grow"><b>${t('setup.field.avatar')}</b><small>${t('setup.field.avatarSub', { name })}</small></span>${mode === 'avatar' ? icon('check', 20) : ''}</button>` : ''}
       <button type="button" class="su-opt" data-mode="commander" aria-pressed="${String(mode === 'commander')}"><span class="sw" style="background:${fieldBg(cmdCols, 100)}"></span>
         <span class="grow"><b>${t('setup.field.commander')}</b><small>${manaNames}</small></span>${mode === 'commander' ? icon('check', 20) : ''}</button>
       <span class="su-eyebrow">${t('setup.field.own')}</span>

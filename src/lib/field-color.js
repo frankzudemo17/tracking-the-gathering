@@ -14,7 +14,7 @@ export const PALETTE_KEYS = ['red', 'orange', 'gold', 'green', 'teal', 'blue', '
 /** Mana-Pips (HANDOFF 4, gleiche Werte wie --mana-* in tokens.css). */
 export const MANA = { W: '#EFE6C4', U: '#2D6DB5', B: '#3A3337', R: '#C4452F', G: '#2E7D50' };
 export const COLORLESS = '#8A94A3';
-export const MODES = ['art', 'color', 'commander'];
+export const MODES = ['art', 'color', 'commander', 'avatar'];
 
 /** Mischanteil der Tönung je Look (Mockup P2, quelle.html TINT). */
 export const TINT = { nacht: 58, arktis: 52, lachs: 52 };
@@ -40,6 +40,26 @@ export function fieldColors(deck) {
 export function fieldMode(deck) {
   if (MODES.includes(deck?.field_mode)) return deck.field_mode;
   return deck?.field_color ? 'color' : 'art';
+}
+
+/**
+ * Was das Feld tatsächlich zeigt (Franco 10.12.2026): 'avatar' = Profilbild des Spielers am Platz; hat er keins,
+ * fällt das Feld auf das Commander-Bild ('art') zurück.
+ * @param {any} deck @param {boolean} hasAvatar
+ */
+export function effectiveMode(deck, hasAvatar) {
+  const m = fieldMode(deck);
+  return m === 'avatar' && !hasAvatar ? 'art' : m;
+}
+
+/**
+ * Bildebenen des Felds: Profilbild bei 'avatar' (mit Bild), sonst Commander + Partner.
+ * @param {any} deck @param {string|null} avatarUrl
+ * @returns {string[]}
+ */
+export function fieldImages(deck, avatarUrl) {
+  if (effectiveMode(deck, !!avatarUrl) === 'avatar') return [/** @type {string} */ (avatarUrl)];
+  return [deck?.image_url, deck?.partner_image_url].filter(Boolean);
 }
 
 /** Farben, die der Modus tatsächlich zeigt ('color' ⇒ eigene Farbe, sonst Commander-Farben). */
@@ -71,7 +91,7 @@ export function fieldStyle(cols, look = 'nacht', mode = 'commander') {
   return {
     '--field-accent': list[0],
     '--field-frame': frameColor(list[0]),
-    '--field-bg': mode === 'art' ? 'none' : fieldBg(list, TINT[look] ?? TINT.nacht),
+    '--field-bg': mode === 'art' || mode === 'avatar' ? 'none' : fieldBg(list, TINT[look] ?? TINT.nacht), // Bilder ungetönt
   };
 }
 

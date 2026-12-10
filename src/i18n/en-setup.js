@@ -50,6 +50,8 @@ export default {
     done: 'Done',
     art: 'Commander art',
     artSub: 'Art untinted · default',
+    avatar: 'Profile picture',
+    avatarSub: 'Picture of {name} · untinted',
     commander: 'Commander colours',
     own: 'Own colour',
     saveFailed: 'Field colour not saved.',

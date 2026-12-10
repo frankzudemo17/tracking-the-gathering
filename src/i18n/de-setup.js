@@ -50,6 +50,8 @@ export default {
     done: 'Fertig',
     art: 'Commander-Bild',
     artSub: 'Bild ungetönt · Standard',
+    avatar: 'Profilbild',
+    avatarSub: 'Bild von {name} · ungetönt',
     commander: 'Commander-Farben',
     own: 'Eigene Farbe',
     saveFailed: 'Feldfarbe nicht gespeichert.',
