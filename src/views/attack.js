@@ -11,6 +11,7 @@
 //     name      (member_id) ⇒ Anzeigename
 //     deck      (member_id) ⇒ decks-Zeile oder null (Partner-Commander)
 //     busy      () ⇒ true, solange ein K.O.-Fenster offen ist
+//     noCmd     Turniermodus (T3): nur Schaden und Gift, kein Commander-Schaden
 //
 // Ziel-Ermittlung in Bildschirmkoordinaten (elementFromPoint), keine Skalierung — gedrehte Felder
 // treffen damit von selbst richtig. Alle Zuhörer hängen an root und verschwinden mit der Ansicht.
@@ -50,7 +51,7 @@ const svgEl = (tag, attrs) => {
   return e;
 };
 
-export function attachAttack(root, { getState, onApply, name, deck, busy = () => false }) {
+export function attachAttack(root, { getState, onApply, name, deck, busy = () => false, noCmd = false }) {
   const L = t('attack');
   const sheetOpen = () => !!document.querySelector('.sheet-wrap');
   const blocked = () => { const s = getState(); return !s || s.finished || busy() || sheetOpen(); };
@@ -191,8 +192,8 @@ export function attachAttack(root, { getState, onApply, name, deck, busy = () =>
       const tg = validTo(A.to, opps);
       const d = deck(A.from);
       const partner = me?.partner && d?.partner_name ? [shortCmd(d.commander_name || d.short_name), shortCmd(d.partner_name)] : null;
-      const ks = kinds(L, partner);
-      if (!ks.some((k) => k.kind === A.kind)) A.kind = 'cmd';
+      const ks = noCmd ? kinds(L, null, { cmd: false }) : kinds(L, partner);
+      if (!ks.some((k) => k.kind === A.kind)) A.kind = noCmd ? 'damage' : 'cmd';
       const link = canLifelink(A.kind) && A.lifelink;
       const pv = tg.length ? previewAttack(s, { from: A.from, to: tg, kind: A.kind, amount: A.amount, lifelink: link }) : { targets: [], lifelinkGain: 0 };
       const cmdName = A.kind === 'cmd2' ? partner?.[1] : partner ? partner[0] : shortCmd(d?.commander_name || d?.short_name) || name(A.from);

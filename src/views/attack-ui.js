@@ -54,9 +54,11 @@ export const validTo = (to, oppIds) => oppIds.filter((id) => to.includes(id));
  * Arten des Angriffs. Partner ⇒ beide Commander-Namen einzeln (cmd / cmd2, HANDOFF 5.4).
  * @param {{ damage: string, cmd: string, poison: string }} L Beschriftungen
  * @param {string[] | null} partnerNames [Commander 1, Commander 2] oder null
+ * @param {{ cmd?: boolean }} [opts] cmd: false ⇒ nur Schaden und Gift (Turniermodus)
  * @returns {{ kind: string, label: string }[]}
  */
-export function kinds(L, partnerNames) {
+export function kinds(L, partnerNames, { cmd: withCmd = true } = {}) {
+  if (!withCmd) return [{ kind: 'damage', label: L.damage }, { kind: 'poison', label: L.poison }]; // Turniermodus (T3): kein Commander-Schaden
   const cmd = partnerNames && partnerNames.length === 2
     ? [{ kind: 'cmd', label: partnerNames[0] }, { kind: 'cmd2', label: partnerNames[1] }]
     : [{ kind: 'cmd', label: L.cmd }];

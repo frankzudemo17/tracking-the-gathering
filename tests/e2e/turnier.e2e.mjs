@@ -1,8 +1,10 @@
 // E2E Turniermodus T2 (Welle ttg-turnier, Spec T2 Kriterien 1–9): Schalter, Anlegen, Turnierseite, Start-Karte,
-// 1-gegen-1-Zähler, Live auf zweitem Handy, Konflikt, Unentschieden/Neuladen, Leitungs-Knöpfe, Historie, Profil,
-// Rangliste unberührt, drei Looks bei 375 px.
+// Live auf zweitem Handy, Konflikt, Unentschieden/Neuladen, Leitungs-Knöpfe, Historie, Profil, Rangliste unberührt,
+// drei Looks bei 375 px. Seit T3 (Spec T3 Kriterien 1–7): die Partie läuft im Commander-Lifecounter (life.js mit
+// Turnier-Schalter) — Gift, Angriff per Ziehen ohne Commander-Schaden, Würfel, Rückgängig, kein Deck/Steuer/Intro/
+// Feldfarbe, Partie-Ende ⇒ eintragen ⇒ nächste Partie mit 20 (Finale Bo3), Konflikt, offline, keine `games`-Zeile.
 // Konten: A = 'a' „Franco Test“ (Admin, legt an = Leitung) · B = 'b' „Luka Test“ · C = 'c' „Tim Echt“ (nur Mitglied,
-// seine Partien tragen A bzw. B ein). Ablauf n = 3, rr, cut 2, Bo1. A gewinnt jede eigene Partie (deterministisch).
+// seine Partien tragen A bzw. B ein). Ablauf n = 3, rr, cut 2, Vorrunde Bo1, Finale Bo3. A gewinnt das Turnier.
 // Der Grundzustand (harness.mjs tournamentsCleanup) löscht vor jeder Datei alle Turniere der Fixture; dieses Turnier
 // bleibt am Ende stehen, damit der nächste Grundzustand „1 Turnier(e) gelöscht“ belegt (Kriterium 9).
 import { ok, ctx, waitHash, login, prepare } from './harness.mjs';
@@ -34,7 +36,10 @@ export default async function turnierE2e({ browser, base: BASE }) {
     return v;
   };
   const step = async (name, fn) => {
-    try { await fn(); } catch (e) { ok(`${name} (Abbruch)`, false, String(e.message).split('\n')[0]); }
+    try { await fn(); } catch (e) {
+      ok(`${name} (Abbruch)`, false, String(e.message).split('\n').filter(Boolean).slice(0, 3).join(' · '));
+      for (const P of [PA, PB]) await P.shot(`abbruch-${name.replace(/\W+/g, '-')}`).catch(() => {});
+    }
   };
   const text = async (P, sel) => ((await P.locator(sel).first().textContent({ timeout: 3000 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim();
   const pressed = (P, sel) => P.getAttribute(sel, 'aria-pressed');
@@ -72,7 +77,39 @@ export default async function turnierE2e({ browser, base: BASE }) {
   }, gid);
   /** Turnier-Abo der Seite verbunden (Kanal tournament:<id> im Zustand joined)? */
   const joined = (P) => P.evaluate(async () => (await import('/src/supabase.js')).sb.getChannels().some((c) => /tournament:/.test(c.topic) && c.state === 'joined'));
-  const CONFLICT = 'Der Stand wurde auf einem anderen Handy geändert';
+  const ELSEWHERE = 'Schon auf einem anderen Handy eingetragen';
+
+  // ---------------------------------------------------------------- T3: Helfer für den Lifecounter
+  const field = (id) => `.lc-field[data-pid="${id}"]`;
+  /** Felder in Sitzreihenfolge: [oben (Sitz 0, Gegner), unten (Sitz 1, eigenes)]. */
+  const seats = (P) => P.$$eval('.lc-board > .lc-field', (fs) => fs.map((f) => f.dataset.pid));
+  const lifeOf = async (P, id) => Number(await text(P, `${field(id)} [data-life]`));
+  /** Leben „unten/oben“. */
+  const lifeBT = async (P) => { const [tp, bt] = await seats(P); return `${await lifeOf(P, bt)}/${await lifeOf(P, tp)}`; };
+  const onBoard = (P) => P.waitForSelector('.lc-board .lc-field [data-life]', { timeout: 25000 });
+  const tapMinus = async (P, id, n) => { for (let i = 0; i < n; i++) await P.click(`${field(id)} .lc-tap.minus`); };
+  const noSheet = (P) => P.waitForFunction(() => !document.querySelector('.sheet-wrap'), null, { timeout: 8000 });
+  const closeSheet = async (P) => { await P.keyboard.press('Escape'); await noSheet(P); };
+  const menuOpen = async (P, tab) => {
+    if (!(await P.locator('[data-sheet="menu"]').count())) { await P.click('.lc-hub'); await P.waitForSelector('[data-sheet="menu"]'); }
+    if (tab) await P.click(`[data-sheet="menu"] [data-m="tab"][data-t="${tab}"]`);
+  };
+  /** K.O.-Ablauf wie bei Commander: großes Bild (Stufe 9) oder stilles Sheet; „Wer war's?“ ⇒ by bzw. aufgegeben. */
+  const koBy = async (P, by) => {
+    await P.waitForSelector('.ko[data-stage="9"], .sheet-wrap [data-sheet="ko"]', { timeout: 25000 });
+    if (await P.locator('.ko [data-ko="out"]').count()) { await P.click('.ko [data-ko="out"]'); return; }
+    if (await P.locator('.ko [data-ko="ask"]').count()) await P.click('.ko [data-ko="ask"]');
+    await P.click(by ? `.sheet-wrap [data-sheet="ko"] [data-ko="by"][data-by="${by}"]` : '.sheet-wrap [data-sheet="ko"] [data-ko="gaveup"]');
+  };
+  /** Gegner oben auf 0 tippen, K.O. dem eigenen Feld zuschreiben ⇒ Fenster „Partie an … eintragen?“. */
+  const knockTop = async (P) => {
+    const [tp, bt] = await seats(P);
+    await tapMinus(P, tp, await lifeOf(P, tp));
+    await koBy(P, bt);
+    await P.waitForSelector('[data-testid="tn-game-end"]', { timeout: 10000 });
+  };
+  /** Zeilen in `games` der Fixture-Gruppe (Spec T3 Kriterium 5). */
+  const gamesCount = (P, g) => db(P, "const r = await sb.from('games').select('id', { count: 'exact', head: true }).eq('playgroup_id', a); return r.error ? -1 : r.count;", g);
 
   // ---------------------------------------------------------------- Aufbau: Gruppe, Mitglieder, Commander-Spiel
   const gid = await db(PA, 'return state.groupId;');
@@ -136,9 +173,9 @@ export default async function turnierE2e({ browser, base: BASE }) {
     ok('K2 n = 3 ⇒ „Jeder gegen jeden“ (rr) vorbelegt', await pressed(PA, '[data-act="mode"][data-v="rr"]') === 'true');
     await PA.shot('t2-anlegen-empfehlung');
     await PA.click('[data-act="opt"][data-k="boPrelim"][data-v="1"]');
-    await PA.click('[data-act="opt"][data-k="boKo"][data-v="1"]');
-    ok('K2 Bo1 gewählt, cut 2 bleibt, Schätzung sichtbar', await pressed(PA, '[data-act="opt"][data-k="boPrelim"][data-v="1"]') === 'true'
-      && await pressed(PA, '[data-act="opt"][data-k="boKo"][data-v="1"]') === 'true'
+    await PA.click('[data-act="opt"][data-k="boKo"][data-v="3"]');
+    ok('K2 Vorrunde Bo1, Finale Bo3, cut 2 bleibt, Schätzung sichtbar', await pressed(PA, '[data-act="opt"][data-k="boPrelim"][data-v="1"]') === 'true'
+      && await pressed(PA, '[data-act="opt"][data-k="boKo"][data-v="3"]') === 'true'
       && (await text(PA, '[data-testid="tn-estimate"]')).includes('Matches'));
     ok('K8 Anlegen 375 px ohne seitliches Scrollen', await noSideScroll(PA));
     await PA.click('[data-testid="tn-create-go"]');
@@ -146,8 +183,8 @@ export default async function turnierE2e({ browser, base: BASE }) {
     tid = (await PA.evaluate(() => location.hash)).match(UUID)[1];
     await PA.waitForSelector('[data-testid="tn-page"]');
     const d = await tdata(PA, tid);
-    ok('K2 Turnier angelegt: 3 Vorrunden-Matches Bo1 + Finale', d?.status === 'running'
-      && d.matches.filter((m) => m.stage === 'group').length === 3 && d.matches.every((m) => m.bestOf === 1)
+    ok('K2 Turnier angelegt: 3 Vorrunden-Matches Bo1 + Finale Bo3', d?.status === 'running'
+      && d.matches.filter((m) => m.stage === 'group').length === 3 && d.matches.every((m) => m.bestOf === (m.slot === 'F' ? 3 : 1))
       && d.matches.some((m) => m.slot === 'F'), JSON.stringify(d?.matches?.map((m) => `${m.slot}:${m.bestOf}`)));
   });
   if (!tid) { ok('Turnier fehlt — Rest übersprungen', false); return; }
@@ -164,15 +201,21 @@ export default async function turnierE2e({ browser, base: BASE }) {
     ok('K3 Turnierseite: Tabelle mit 3 Zeilen', await PB.locator('[data-testid="tn-table"]').count() >= 1);
   });
 
-  /** Ein eigenes Match von A über die Start-Karte starten und A gewinnen lassen (A unten, oben auf 0). */
   const phaseB = () => text(PB, '[data-testid="tn-phase"]');
-  const winAsBottom = async (P) => {
-    await P.waitForSelector('[data-testid="tn-counter"]');
-    for (let i = 0; i < 20; i++) await P.click('[data-testid="tn-half-top"] .tn-tap.minus');
-    await P.waitForSelector('[data-testid="tn-game-end"]');
-    await P.click('[data-testid="tn-enter"]');
-    await P.waitForSelector('[data-testid="tn-result"]', { timeout: 15000 });
-  };
+
+  // ---------------------------------------------------------------- T3 K1: Commander-Spiel mit 2 Spielern zum Vergleich
+  let gamesBefore = -1;
+  await step('T3 Vergleich Commander 2 Spieler', async () => {
+    const g = await db(PA, `return createStore(sb).startGame({ groupId: a.gid, layout: 'gegenueber', startingLife: 40, firstSeat: 0,
+      players: [{ memberId: a.b, deckId: a.deck, seat: 0 }, { memberId: a.a, deckId: a.deck, seat: 1 }] });`, { gid, a: MA, b: MB, deck: DECK });
+    await PA.goto(BASE + '#/spiel/' + g); await onBoard(PA);
+    await PA.waitForTimeout(600);
+    ok('T3 K1 Commander 2 Spieler in drei Looks (Vergleichsbild)', await looks(PA, 't3-commander-2p'));
+    const res = await db(PA, "await createStore(sb).finishGame(a, { round: 1 }, 'aborted'); const r = await sb.from('games').select('status').eq('id', a).single(); return r.data?.status;", g);
+    ok('T3 Vergleichsspiel verworfen (aborted)', res === 'aborted', res);
+    gamesBefore = await gamesCount(PA, gid);
+    ok('T3 K5 Zeilen in games vor den Turnier-Partien gezählt', gamesBefore > 0, String(gamesBefore));
+  });
 
   // ---------------------------------------------------------------- K3 Start-Karte, Zähler, Live; K5; K8
   await step('K3 erstes Match über die Start-Karte', async () => {
@@ -188,7 +231,7 @@ export default async function turnierE2e({ browser, base: BASE }) {
     ok('K3 B: noch kein laufendes Match', await PB.locator('.tn-tag.running').count() === 0);
     await PA.click('[data-testid="tn-card-start"]');
     await PA.waitForFunction(() => location.hash.startsWith('#/turnier/spiel/'), null, { timeout: 15000 });
-    await PA.waitForSelector('[data-testid="tn-counter"]');
+    await onBoard(PA);
     const mid = (await PA.evaluate(() => location.hash)).split('/').pop();
     const d = await tdata(PA, tid);
     const m1 = d.matches.find((m) => m.id === mid);
@@ -196,32 +239,129 @@ export default async function turnierE2e({ browser, base: BASE }) {
     ok('K3 Live: B sieht laufendes Match ohne Neuladen', !!await until(async () => (await PB.locator('.tn-tag.running').count()) > 0, 12000));
     await PB.shot('t2-live-b');
 
+    // T3 K1/K3: derselbe Lifecounter — 2 Felder gegenüber, eigenes Feld unten, 20 Leben, ohne Commander-Teile
+    const [tp, bt] = await seats(PA);
+    const opp = tp;
+    ok('T3 K1 Turnier-Partie im Lifecounter: 2 Felder gegenüber, eigenes Feld unten, 20/20',
+      await PA.getAttribute('.lc-board', 'data-layout') === 'gegenueber' && bt === MA && [MB, MC].includes(tp) && await lifeBT(PA) === '20/20'
+      && await PA.locator('.lc-hub[data-pid="__all"]').count() === 1, `${await PA.getAttribute('.lc-board', 'data-layout')} ${bt === MA} ${await lifeBT(PA)}`);
+    ok('T3 K3 kein Deck-/Commander-Bild, keine Commander-Zeile, kein Intro, kein Feldfarbe-Stil',
+      await PA.locator('.lc-art i').count() === 0 && await PA.locator('.lc-top .who > span:not(.lc-wins)').count() === 0
+      && await PA.locator('.intro-panel, .intro').count() === 0
+      && await PA.$$eval('.lc-field', (fs) => fs.every((f) => !f.getAttribute('style')?.includes('--'))));
+    ok('T3 K6 gewonnene Partien als Punkte je Feld (Bo1 ⇒ je ein leerer Punkt)',
+      await PA.locator(`${field(MA)} .lc-wins i`).count() === 1 && await PA.locator('.lc-wins i.on').count() === 0
+      && (await PA.getAttribute(`${field(MA)} .lc-wins`, 'aria-label')).includes('0 von 1'));
     // K8 Zähler: drei Looks, weder seitlich noch senkrecht scrollen
-    ok('K8 Zähler in drei Looks ohne Scrollen', await looks(PA, 'zaehler', (P) => P.evaluate(() => {
+    ok('K8 Turnier-Partie in drei Looks ohne Scrollen', await looks(PA, 't3-turnier', (P) => P.evaluate(() => {
       const d2 = document.scrollingElement || document.documentElement;
       return d2.scrollHeight <= d2.clientHeight;
     })));
 
-    // K5 Neuladen behält die Leben, Unentschieden trägt nichts ein
-    for (let i = 0; i < 3; i++) await PA.click('[data-testid="tn-half-bottom"] .tn-tap.minus');
-    for (let i = 0; i < 5; i++) await PA.click('[data-testid="tn-half-top"] .tn-tap.minus');
-    const lives = async () => [await text(PA, '[data-testid="tn-half-bottom"] [data-life]'), await text(PA, '[data-testid="tn-half-top"] [data-life]')].join('/');
-    ok('K5 Leben gezählt (17/15)', await lives() === '17/15', await lives());
-    await PA.reload(); await PA.waitForSelector('[data-testid="tn-counter"]');
-    ok('K5 Neuladen behält die Leben', await lives() === '17/15', await lives());
-    await PA.click('[data-testid="tn-mid"]');
-    await PA.waitForSelector('[data-testid="tn-counter-menu"]');
+    // T3 K2/K3: Zähler-Sheet mit Gift, ohne Steuer, Pins, Feldfarbe
+    await PA.click(`${field(MA)} .lc-more`);
+    await PA.waitForSelector('[data-sheet="counters"]');
+    if (await PA.locator('[data-sheet="counters"] [data-c="more"]').count()) await PA.click('[data-sheet="counters"] [data-c="more"]');
+    ok('T3 K3 Zähler-Sheet: Gift da, keine Steuer, keine Pins, keine Feldfarbe',
+      await PA.locator('[data-sheet="counters"] [data-key="poison"]').count() === 1
+      && await PA.locator('[data-sheet="counters"] [data-key="tax"], [data-sheet="counters"] [data-key="tax2"]').count() === 0
+      && await PA.locator('[data-sheet="counters"] .lc-pin').count() === 0 && await PA.locator('[data-sheet="counters"] [data-c="color"]').count() === 0);
+    for (let i = 0; i < 2; i++) await PA.click('[data-sheet="counters"] [data-c="step"][data-k="poison"][data-v="1"]');
+    ok('T3 K2 Gift +2 im Zähler-Sheet', (await text(PA, '[data-sheet="counters"] [data-key="poison"] [data-val]')).startsWith('2'));
+    await PA.shot('t3-zaehler-sheet');
+    await closeSheet(PA);
+    ok('T3 K2 Gift-Plakette am eigenen Feld', (await text(PA, `${field(MA)} [data-part="badges"]`)).includes('2'));
+
+    // T3 K2/K3: Angriff per Ziehen — nur Schaden und Gift, kein Commander-Schaden
+    await PA.waitForTimeout(450);
+    const cen = async (sel) => { const bb = await PA.locator(sel).first().boundingBox(); return [bb.x + bb.width / 2, bb.y + bb.height / 2]; };
+    const from = await cen(field(MA)); const to = await cen(field(opp));
+    await PA.mouse.move(from[0], from[1]); await PA.mouse.down();
+    await PA.mouse.move(to[0], to[1], { steps: 14 }); await PA.mouse.up();
+    await PA.waitForSelector('[data-sheet="attack"]');
+    const kindsT = await PA.$$eval('[data-sheet="attack"] [data-a="kind"]', (bs) => bs.map((b) => b.dataset.k));
+    ok('T3 K3 Angriff: Arten nur Schaden · Gift (kein cmd)', kindsT.join() === 'damage,poison', kindsT.join());
+    await PA.click('[data-sheet="attack"] [data-a="quick"][data-v="5"]');
+    await PA.shot('t3-angriff');
+    await PA.click('[data-sheet="attack"] [data-a="apply"]');
+    await noSheet(PA);
+    ok('T3 K2 Angriff trifft nur Leben (Gegner 15)', await lifeOf(PA, opp) === 15 && await lifeOf(PA, MA) === 20, await lifeBT(PA));
+
+    // T3 K2: Rückgängig über den Verlauf
+    await menuOpen(PA, 'log');
+    await PA.click('[data-sheet="menu"] [data-m="undo"]');
+    await closeSheet(PA);
+    ok('T3 K2 Rückgängig: Gegner wieder 20', await lifeOf(PA, opp) === 20, await lifeBT(PA));
+
+    // T3 K2: Würfel/Randomizer; kein Live-Block
+    await menuOpen(PA, 'tools');
+    ok('T3 K3 Werkzeuge ohne Live-Teilen', await PA.locator('[data-sheet="menu"] [data-part="live"]').count() === 0);
+    await PA.click('[data-sheet="menu"] [data-m="roll"]');
+    ok('T3 K2 Würfel zeigt ein Ergebnis', !!await PA.waitForSelector('[data-sheet="menu"] [data-roll]', { timeout: 8000 }).catch(() => null));
+
+    // T3 K6/7: Kopf des Spielmenüs mit Bo-Stand, Einträge „gibt auf“, „Unentschieden“, „Zum Turnier“, kein „Spiel beenden“
+    await menuOpen(PA, 'zug');
+    const head = await text(PA, '[data-testid="tn-counter-menu"]');
+    ok('T3 K6 Spielmenü-Kopf „Bo1 · Partie 1“ mit Stand 0–0', head.includes('Bo1 · Partie 1') && head.includes('0–0'), head);
+    ok('T3 K7 Spielmenü: 2 × „gibt die Partie auf“, Unentschieden, Zum Turnier, kein „Spiel beenden“',
+      await PA.locator('[data-sheet="menu"] [data-testid="tn-concede"]').count() === 2 && await PA.locator('[data-sheet="menu"] [data-testid="tn-draw"]').count() === 1
+      && await PA.locator('[data-sheet="menu"] [data-testid="tn-menu-tournament"]').count() === 1 && await PA.locator('[data-sheet="menu"] [data-m="end"]').count() === 0);
+    await PA.shot('t3-menu');
+    await closeSheet(PA);
+
+    // K5 / T3 K6 Neuladen behält Leben und Zähler, Unentschieden trägt nichts ein
+    await tapMinus(PA, MA, 3);
+    await tapMinus(PA, opp, 5);
+    ok('K5 Leben gezählt (17/15)', await lifeBT(PA) === '17/15', await lifeBT(PA));
+    await PA.reload(); await onBoard(PA);
+    ok('T3 K6 Neuladen behält Leben und Gift', await lifeBT(PA) === '17/15' && (await text(PA, `${field(MA)} [data-part="badges"]`)).includes('2'),
+      `${await lifeBT(PA)} ${await text(PA, `${field(MA)} [data-part="badges"]`)}`);
+    await menuOpen(PA, 'zug');
     await PA.click('[data-testid="tn-draw"]');
-    await PA.waitForFunction(() => !document.querySelector('.sheet-wrap'));
+    await noSheet(PA);
     const m1b = (await tdata(PA, tid)).matches.find((m) => m.id === mid);
-    ok('K5 Unentschieden: Leben 20/20, nichts eingetragen', await lives() === '20/20' && m1b.winsA === 0 && m1b.winsB === 0 && m1b.status === 'running', `${await lives()} ${m1b.winsA}-${m1b.winsB}`);
+    ok('K5 Unentschieden: Leben 20/20, Gift weg, nichts eingetragen', await lifeBT(PA) === '20/20' && !(await text(PA, `${field(MA)} [data-part="badges"]`))
+      && m1b.winsA === 0 && m1b.winsB === 0 && m1b.status === 'running', `${await lifeBT(PA)} ${m1b.winsA}-${m1b.winsB}`);
+    const lives = () => lifeBT(PA);
+
+    // Risiko „beide auf 0“: eigener K.O. abgebrochen, dann Gegner raus ⇒ nur „Unentschieden, neu spielen“, nichts eingetragen
+    await tapMinus(PA, MA, 20);
+    await PA.waitForSelector('.ko[data-stage="9"], .sheet-wrap [data-sheet="ko"]', { timeout: 25000 });
+    await PA.click(await PA.locator('.ko [data-ko="cancel"]').count() ? '.ko [data-ko="cancel"]' : '.sheet-wrap [data-sheet="ko"] [data-ko="back"]');
+    await PA.waitForFunction(() => !document.querySelector('.ko, .sheet-wrap'), null, { timeout: 10000 });
+    await knockTop(PA);
+    ok('Risiko beide auf 0: nur „Unentschieden, neu spielen“, kein Eintragen', await PA.locator('[data-testid="tn-draw-end"]').count() === 1
+      && await PA.locator('[data-testid="tn-enter"]').count() === 0, await text(PA, '[data-testid="tn-game-end"]'));
+    // Review T3: Fenster weggewischt ⇒ der Menü-Eintrag nennt denselben Stand („Beide auf 0“), nicht „Partie an … eintragen“
+    await closeSheet(PA);
+    await menuOpen(PA, 'zug');
+    const bothTxt = await text(PA, '[data-testid="tn-enter-open"]');
+    ok('Risiko beide auf 0: Menü-Eintrag „Beide auf 0“, öffnet das Fenster wieder', bothTxt.includes('Beide auf 0') && !bothTxt.includes('eintragen'), bothTxt);
+    await PA.click('[data-testid="tn-enter-open"]');
+    await PA.waitForSelector('[data-testid="tn-draw-end"]');
+    await PA.click('[data-testid="tn-draw-end"]');
+    await noSheet(PA);
+    const m1d = (await tdata(PA, tid)).matches.find((m) => m.id === mid);
+    ok('Risiko beide auf 0: neue Partie 20/20, nichts eingetragen', await lives() === '20/20' && m1d.winsA + m1d.winsB === 0, `${await lives()} ${m1d.winsA}-${m1d.winsB}`);
 
     const p0 = await phaseB();
     // Risiko „offline mitten im Match“: Eintragen scheitert ⇒ Fehler-Toast, Sheet bleibt, Leben bleiben, erneut eintragen geht
     await PA.waitForFunction(() => !document.querySelector('#toast:not([hidden])'), null, { timeout: 6000 }).catch(() => {});
     await PA.route('**/rest/v1/rpc/report_game', (r) => r.abort());
-    for (let i = 0; i < 20; i++) await PA.click('[data-testid="tn-half-top"] .tn-tap.minus');
-    await PA.waitForSelector('[data-testid="tn-game-end"]');
+    await knockTop(PA);
+    const endTxt = await text(PA, '[data-testid="tn-game-end"]');
+    ok('T3 K4 Partie-Ende: „Partie an Franco Test eintragen?“ mit Eintragen und Rückgängig', endTxt.includes('Partie an Franco Test eintragen?')
+      && await PA.locator('[data-testid="tn-enter"]').count() === 1 && await PA.locator('[data-testid="tn-undo"]').count() === 1, endTxt);
+    await PA.waitForTimeout(500); // Sheet fertig eingefahren
+    await PA.shot('t3-partie-ende');
+    // Rückgängig, weiterspielen ⇒ Gegner wieder drin (0 Leben, „Ausgeschieden?“), dann erneut raus
+    await PA.click('[data-testid="tn-undo"]');
+    await noSheet(PA);
+    ok('T3 K4 Rückgängig im Partie-Ende: Spiel läuft weiter, nichts eingetragen',
+      await PA.locator(`${field(opp)} .lc-outq`).count() === 1 && (await tdata(PA, tid)).matches.find((m) => m.id === mid).winsA === 0);
+    await PA.click(`${field(opp)} .lc-outq`);
+    await koBy(PA, MA);
+    await PA.waitForSelector('[data-testid="tn-game-end"]', { timeout: 10000 });
     await PA.click('[data-testid="tn-enter"]');
     const offToast = await until(async () => (await PA.locator('#toast:not([hidden])', { hasText: 'Keine Verbindung' }).count()) > 0, 8000, 100);
     const again = await until(async () => (await PA.locator('[data-testid="tn-game-end"]').count()) === 1 && !(await PA.isDisabled('[data-testid="tn-enter"]')), 5000, 100);
@@ -243,7 +383,15 @@ export default async function turnierE2e({ browser, base: BASE }) {
     await PA.waitForSelector('[data-testid="tn-card-start"]', { timeout: 15000 });
     await PA.click('[data-testid="tn-card-start"]');
     await PA.waitForFunction(() => location.hash.startsWith('#/turnier/spiel/'), null, { timeout: 15000 });
-    await winAsBottom(PA);
+    // T3 K7: Gegner gibt die Partie auf (Spielmenü) ⇒ Partie-Ende ⇒ eintragen
+    await onBoard(PA);
+    const [tp2] = await seats(PA);
+    await menuOpen(PA, 'zug');
+    await PA.click(`[data-sheet="menu"] [data-testid="tn-concede"][data-pid="${tp2}"]`);
+    await PA.waitForSelector('[data-testid="tn-game-end"]', { timeout: 10000 });
+    ok('T3 K7 „gibt die Partie auf“ ⇒ Partie an Franco Test', (await text(PA, '[data-testid="tn-game-end"]')).includes('gibt die Partie auf'), await text(PA, '[data-testid="tn-game-end"]'));
+    await PA.click('[data-testid="tn-enter"]');
+    await PA.waitForSelector('[data-testid="tn-result"]', { timeout: 15000 });
     const d = await tdata(PA, tid);
     ok('K3 A hat beide Vorrunden-Matches gewonnen', d.matches.filter((m) => m.stage === 'group' && m.winner === MA).length === 2);
     await PA.goto(TURL); await PA.waitForSelector('[data-testid="tn-lead-action"]');
@@ -255,18 +403,16 @@ export default async function turnierE2e({ browser, base: BASE }) {
     const d = await tdata(PA, tid);
     const bc = d.matches.find((m) => m.stage === 'group' && m.status !== 'done');
     ok('K4 offenes Match B – C vorhanden', !!bc && [bc.a, bc.b].sort().join() === [MB, MC].sort().join());
-    await PB.goto(BASE + '#/turnier/spiel/' + bc.id); await PB.waitForSelector('[data-testid="tn-counter"]');
-    await PA.goto(BASE + '#/turnier/spiel/' + bc.id); await PA.waitForSelector('[data-testid="tn-counter"]');
+    await PB.goto(BASE + '#/turnier/spiel/' + bc.id); await onBoard(PB);
+    await PA.goto(BASE + '#/turnier/spiel/' + bc.id); await onBoard(PA);
     // B gewinnt auf B's Handy (B unten), A trägt danach auf altem Stand ebenfalls ein
-    for (let i = 0; i < 20; i++) await PB.click('[data-testid="tn-half-top"] .tn-tap.minus');
-    await PB.waitForSelector('[data-testid="tn-game-end"]');
-    for (let i = 0; i < 20; i++) await PA.click('[data-testid="tn-half-top"] .tn-tap.minus');
-    await PA.waitForSelector('[data-testid="tn-game-end"]');
+    await knockTop(PB);
+    await knockTop(PA);
     await PB.click('[data-testid="tn-enter"]');
     await PB.waitForSelector('[data-testid="tn-result"]', { timeout: 15000 });
     const badBefore = PA.bad.length;
     await PA.click('[data-testid="tn-enter"]');
-    const toast = await until(async () => (await PA.locator(`text=${CONFLICT}`).count()) > 0, 10000, 100);
+    const toast = await until(async () => (await PA.locator(`text=${ELSEWHERE}`).count()) > 0, 10000, 100);
     ok('K4 zweites Handy: Hinweis-Toast', !!toast);
     const d2 = await tdata(PA, tid);
     const bc2 = d2.matches.find((m) => m.id === bc.id);
@@ -288,11 +434,51 @@ export default async function turnierE2e({ browser, base: BASE }) {
     await PA.click('[data-testid="tn-lead-action"]');
     const fin = await until(async () => (await tdata(PA, tid)).matches.find((m) => m.slot === 'F' && m.a && m.b), 15000);
     ok('K3 Finale gesetzt: A gegen B', !!fin && [fin.a, fin.b].includes(MA) && [fin.a, fin.b].includes(MB), JSON.stringify(fin));
+    // T3 K4 Finale Bo3 auf zwei Handys: B trägt Partie 1 für sich ein ⇒ A (alter Stand) bekommt den Konflikt,
+    // Partie gilt als eingetragen ⇒ A startet Partie 2 (nie doppelt werten); A gewinnt Partie 2 und 3 ⇒ 2–1 ⇒ Ergebnis
     await PA.goto(BASE + '#/start'); await waitHash(PA, '#/start');
     await PA.waitForSelector('[data-testid="tn-card-start"]', { timeout: 15000 });
     await PA.click('[data-testid="tn-card-start"]');
     await PA.waitForFunction(() => location.hash.startsWith('#/turnier/spiel/'), null, { timeout: 15000 });
-    await winAsBottom(PA);
+    await onBoard(PA);
+    await PB.goto(BASE + '#/turnier/spiel/' + fin.id); await onBoard(PB);
+    await knockTop(PB);
+    await PB.click('[data-testid="tn-enter"]');
+    await PB.waitForFunction(() => !document.querySelector('[data-testid="tn-game-end"]'), null, { timeout: 15000 });
+    await menuOpen(PB, 'zug');
+    const headB = await text(PB, '[data-testid="tn-counter-menu"]');
+    ok('T3 K4 Eintragen ⇒ nächste Partie mit 20 (B: 20/20, „Bo3 · Partie 2“, 1–0)', await lifeBT(PB) === '20/20' && headB.includes('Bo3 · Partie 2') && headB.includes('1–0'),
+      `${await lifeBT(PB)} ${headB}`);
+    ok('T3 K6 Punkt für B am Feld', await PB.locator(`${field(MB)} .lc-wins i.on`).count() === 1 && await PB.locator(`${field(MA)} .lc-wins i.on`).count() === 0);
+    await PB.shot('t3-naechste-partie-menu');
+    await closeSheet(PB);
+    await PB.goto(TURL); await PB.waitForSelector('[data-testid="tn-page"]');
+    await knockTop(PA);
+    await PA.click('[data-testid="tn-enter"]');
+    ok('T3 K4 Konflikt: Hinweis auf A „schon eingetragen“', !!await until(async () => (await PA.locator(`text=${ELSEWHERE}`).count()) > 0, 10000, 100));
+    await noSheet(PA);
+    const fc = (await tdata(PA, tid)).matches.find((m) => m.id === fin.id);
+    ok('T3 K4 Konflikt: Partie gilt als eingetragen ⇒ neue Partie 20/20, nur eine Partie gewertet (für B), nichts doppelt',
+      await lifeBT(PA) === '20/20' && fc.winsA + fc.winsB === 1 && await PA.locator(`${field(MB)} .lc-wins i.on`).count() === 1, `${await lifeBT(PA)} ${fc.winsA}-${fc.winsB}`);
+    PA.bad.splice(0, PA.bad.length, ...PA.bad.filter((x) => !/^400 .*\/rest\/v1\/rpc\/report_game$/.test(x)));
+    await menuOpen(PA, 'zug');
+    const headA2 = await text(PA, '[data-testid="tn-counter-menu"]');
+    ok('T3 K4 nach Konflikt: „Bo3 · Partie 2“', headA2.includes('Bo3 · Partie 2'), headA2);
+    await closeSheet(PA);
+    // Partie 2: A gewinnt ⇒ 1–1, Partie 3
+    await knockTop(PA);
+    await PA.click('[data-testid="tn-enter"]');
+    await PA.waitForFunction(() => !document.querySelector('[data-testid="tn-game-end"]'), null, { timeout: 15000 });
+    await menuOpen(PA, 'zug');
+    const headA = await text(PA, '[data-testid="tn-counter-menu"]');
+    ok('T3 K4 Partie 2 für A ⇒ Partie 3 mit 20/20, Stand 1–1', await lifeBT(PA) === '20/20' && headA.includes('Bo3 · Partie 3') && headA.includes('1–1'), `${await lifeBT(PA)} ${headA}`);
+    await closeSheet(PA);
+    await knockTop(PA);
+    await PA.click('[data-testid="tn-enter"]');
+    await PA.waitForSelector('[data-testid="tn-result"]', { timeout: 15000 });
+    ok('T3 K4 Match-Ende ⇒ Ergebnis „Franco Test gewinnt 2–1“ + „Zum Turnier“', (await text(PA, '[data-testid="tn-result"]')).includes('Franco Test gewinnt 2–1')
+      && await PA.locator('[data-testid="tn-to-tournament"]').count() === 1, await text(PA, '[data-testid="tn-result"]'));
+    ok('T3 lokale Partie nach Match-Ende gelöscht', await PA.evaluate((id) => localStorage.getItem(`ttg.tour.${id}`) === null, fin.id));
     const d = await tdata(PA, tid);
     ok('K3 Turnier beendet, A ist Sieger', d.status === 'done' && d.winner === MA, `${d.status} ${d.winner === MA}`);
     ok('K3 Live: B sieht die Siegerehrung', !!await until(async () => (await PB.locator('[data-testid="tn-champion"]').count()) === 1, 15000));
@@ -331,6 +517,10 @@ export default async function turnierE2e({ browser, base: BASE }) {
   await step('K7 Rangliste', async () => {
     const after = await rankSnap(PA, gid);
     ok('K7 Ranglisten- und Profilwerte vorher = nachher', !!rankBefore && after === rankBefore, `${rankBefore?.slice(0, 160)} ≠ ${after?.slice(0, 160)}`);
+    const gamesAfter = await gamesCount(PA, gid);
+    ok('T3 K5 keine neue Zeile in games durch Turnier-Partien (vorher = nachher)', gamesBefore > 0 && gamesAfter === gamesBefore, `${gamesBefore} ⇒ ${gamesAfter}`);
+    const queues = await PA.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ttg.tour.') || k.startsWith('ttg.queue.t-')));
+    ok('T3 keine liegengebliebene lokale Turnier-Partie, keine Commander-Warteschlange dafür', queues.length === 0, queues.join());
   });
 
   // ---------------------------------------------------------------- Fehler

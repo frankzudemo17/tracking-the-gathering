@@ -33,7 +33,11 @@ import {
 
 // Ein Store für alle Besuche: die Schreib-Warteschlange je Spiel (Timer, online-Ereignis) lebt
 // über Seitenwechsel weiter und wird nicht doppelt angelegt. P9: dieselbe Instanz wie die Spielvorbereitung.
-const store = sharedStore(sb);
+const commanderStore = sharedStore(sb);
+// Turniermodus (T3, opts.tour): dieselbe Ansicht gegen eine lokale Quelle (lib/tournament-game.js), ohne
+// Commander-Schaden, Steuer, Deck/Commander-Bild, Feldfarbe, Pins, Intro, Live-Block und Commander-Wertung.
+const TOUR_PINS = ['poison'];
+const TOUR_OMIT = ['tax', 'tax2'];
 
 const DELTA_MS = 1800; // Sammelfenster: Änderungen innerhalb dieser Zeit zählen zur selben Plakette / zum selben Treffer
 const DELTA_SHOW_MS = 2800; // so lange bleibt die Plakette nach der letzten Änderung stehen
@@ -84,10 +88,16 @@ function otherQueues(id) {
   return out;
 }
 
-export default async function life(el, { params, isStale }) {
+/**
+ * @param {HTMLElement} el
+ * @param {{ params: { id: string }, isStale: () => boolean }} ctx
+ * @param {{ tour?: any }} [opts] Turniermodus: { store, hash, names, need, wins, meta, score, report, newGame, toTournament, done }
+ */
+export default async function life(el, { params, isStale }, { tour: T = null } = {}) {
   // P3: Merker „hier gestartet“ als erste Anweisung, vor dem ersten await (einmal verbraucht, Entscheid 1 c)
-  const freshMark = takeFreshStart(params.id);
+  const freshMark = T ? null : takeFreshStart(params.id);
   const id = params.id;
+  const store = T ? T.store : commanderStore;
   const back = html`<div class="head"><a class="icon-btn" href="#/start" aria-label="${t('common.back')}">${icon('back', 20)}</a></div>`;
   let g;
   try { g = await store.loadGame(id); } catch (ex) {
@@ -101,7 +111,8 @@ export default async function life(el, { params, isStale }) {
   }
   // Anzeigenamen wie überall in der App (Profilname bei Konten), nicht members.display_name
   let names = new Map();
-  try {
+  if (T) names = T.names; // Turnier: Namen wie auf der Turnierseite, keine Abfrage
+  else try {
     const ms = await sb.from('members').select(MEMBER_SELECT).in('id', g.players.map((p) => p.member_id)).then(must);
     names = new Map(ms.map((m) => [m.id, memberName(m)]));
   } catch { /* Rückfall auf die Namen aus loadGame */ }
@@ -115,7 +126,7 @@ export default async function life(el, { params, isStale }) {
   // ---------- Grunddaten
   const rec = store.recorder(id);
   const actor = app.memberships.find((m) => m.playgroup_id === g.game.playgroup_id)?.id ?? null;
-  const startedAt = Date.parse(g.game.started_at) || Date.now();
+  let startedAt = Date.parse(g.game.started_at) || Date.now(); // Turnier: neu je Partie (restartTour)
   const look = document.documentElement.dataset.theme || 'nacht';
   const gp = new Map(g.players.map((p) => [p.member_id, p]));
   const nm = (mid) => names.get(mid) || gp.get(mid)?.name || '?';
@@ -126,7 +137,7 @@ export default async function life(el, { params, isStale }) {
   let layout = lsGet(layoutKey(id));
   if (!LAYOUTS.includes(layout)) layout = g.game.layout;
 
-  const others = otherQueues(id);
+  const others = T ? [] : otherQueues(id); // Turnier: Warteschlangen der Commander-Spiele bleiben unberührt
   if (others.length) { for (const o of others) store.recorder(o); toast(t('life.otherQueue')); }
   store.publish(id, s); // Anzeigetafel hat sofort einen Stand
 
@@ -160,7 +171,7 @@ export default async function life(el, { params, isStale }) {
     return html`<div class="lc-field" data-pid="${p.id}" style="grid-column:${sl.c} / span ${sl.cs};grid-row:${sl.r} / span ${sl.rs};${st}">
       <div class="lc-inner" style="${innerStyle(sl.rot)}">
         <div class="lc-art">${arts.map((u) => html`<i style="--img:${cssUrl(u)}"></i>`)}</div><div class="lc-tint"></div><div class="lc-scrim"></div>
-        <div class="lc-top"><span class="who"><b>${nm(p.id)}</b><span>${cmdLine(d)}</span></span>
+        <div class="lc-top"><span class="who"><b>${nm(p.id)}</b>${T ? winsHtml(p.id) : html`<span>${cmdLine(d)}</span>`}</span>
           <span class="lc-stat"><span class="lc-badges" data-part="badges"></span></span></div>
         <div class="lc-mid">
           <button type="button" class="lc-tap minus" data-act="tap" data-pid="${p.id}" data-v="-1" aria-label="${t('life.lifeLess', { name: nm(p.id) })}">${icon('minus', 26)}</button>
@@ -171,6 +182,12 @@ export default async function life(el, { params, isStale }) {
         <button type="button" class="lc-more" data-act="counters" data-pid="${p.id}" aria-label="${t('life.moreFor', { name: nm(p.id) })}">${icon('dotsThree', 26)}</button>
         <div class="lc-plaque" data-part="plaque"></div>
       </div></div>`;
+  }
+
+  /** Turnier: gewonnene Partien des Matches als Punkte unter dem Namen (statt der Commander-Zeile). */
+  function winsHtml(mid) {
+    const w = T.wins(mid);
+    return html`<span class="lc-wins" data-wins="${w}" role="img" aria-label="${t('tournament.counter.wins', { name: nm(mid), w, need: T.need })}">${Array.from({ length: T.need }, (_, i) => html`<i class="${i < w ? 'on' : ''}"></i>`)}</span>`;
   }
 
   function paintField(p) {
@@ -397,6 +414,7 @@ export default async function life(el, { params, isStale }) {
     try { r = act(s, action, { actor }); } catch (ex) { console.error(ex); toast(errText(ex)); return false; }
     if (!r.events.length) return false;
     s = r.state;
+    if (T && !s.finished) endShown = false; // Turnier: nach Rückgängig öffnet das nächste Partie-Ende sein Fenster wieder
     rec.push(r.events);
     store.publish(id, s);
     // Jede Lebensänderung zeigt ihre Plakette – Tippen, Angriff (ein Ziel oder alle), Lifelink (wie von fern)
@@ -608,7 +626,7 @@ export default async function life(el, { params, isStale }) {
       <div class="lc-msec"><span class="su-eyebrow">${t('life.layout')}</span>
         <div class="lc-chips">${LAYOUTS.map((k) => html`<button type="button" class="lc-pill" data-m="layout" data-l="${k}" aria-pressed="${String(layout === k)}">${t(`setup.layouts.${k}`)}</button>`)}</div>
         <span class="lc-hint">${t('life.layoutHint')}</span></div>
-      <div class="lc-msec"><span class="su-eyebrow">${t('life.live.title')}</span><div data-part="live" class="lv-block">${liveBlock()}</div>${joinHtml()}</div>`;
+      ${T ? '' : html`<div class="lc-msec"><span class="su-eyebrow">${t('life.live.title')}</span><div data-part="live" class="lv-block">${liveBlock()}</div>${joinHtml()}</div>`}`;
   }
 
   function logHtml() {
@@ -631,13 +649,29 @@ export default async function life(el, { params, isStale }) {
         : html`<span class="lc-hint">${t('life.logEmpty')}</span>`}</div>`;
   }
 
+  /** Turnier: Kopf des Spielmenüs „Bo3 · Partie 2“ mit Match-Stand. */
+  function tourHeadHtml() {
+    return html`<div class="su-sh-head lc-tour-head" data-testid="tn-counter-menu"><span class="t"><h3 data-tour-meta>${T.meta()}</h3><small data-tour-score>${T.score()}</small></span></div>`;
+  }
+
+  /** Turnier: Partie aufgeben (je Spieler, eigenes Feld zuerst), neu spielen; nach Partie-Ende stattdessen „eintragen“. */
+  function tourHtml() {
+    // Sieger selbst tödlich ⇒ „Beide auf 0“ wie im Fenster (openTourEnd), nicht „Partie an … eintragen“
+    const win = s.finished ? s.players.find((p) => !p.out && p.place === 1 && !isLethal(p)) : null;
+    return html`<div class="lc-msec lc-tour"><span class="su-eyebrow">${t('tournament.counter.game')}</span>
+      ${s.finished
+    ? html`<button type="button" class="lc-optrow" data-m="tour-end" data-testid="tn-enter-open">${icon('trophy', 18)}<span class="grow">${win ? t('tournament.counter.enterOpen', { name: nm(win.id) }) : t('tournament.counter.bothZero')}</span>${icon('chevRight', 16)}</button>`
+    : s.players.slice().reverse().map((p) => html`<button type="button" class="lc-optrow danger" data-m="concede" data-pid="${p.id}" data-testid="tn-concede">${icon('flag', 18)}<span class="grow">${t('tournament.counter.concede', { name: nm(p.id) })}</span></button>`)}
+      <button type="button" class="lc-optrow" data-m="draw" data-testid="tn-draw">${icon('arrowCounterClockwise', 18)}<span class="grow">${t('tournament.counter.draw')}</span></button></div>`;
+  }
+
   function openMenu(tab = 'zug') {
     if (sheetOpen()) return;
     let cur = tab;
-    const body = () => html`<div class="seg lc-tabs">${['zug', 'tools', 'log'].map((k) => html`<button type="button" data-m="tab" data-t="${k}" aria-pressed="${String(cur === k)}">${t(`life.menu.tabs.${k}`)}</button>`)}</div>
-      <div class="lc-mbody" data-tab="${cur}">${cur === 'zug' ? zugHtml() : cur === 'tools' ? toolsHtml() : logHtml()}</div>
+    const body = () => html`${T ? tourHeadHtml() : ''}<div class="seg lc-tabs">${['zug', 'tools', 'log'].map((k) => html`<button type="button" data-m="tab" data-t="${k}" aria-pressed="${String(cur === k)}">${t(`life.menu.tabs.${k}`)}</button>`)}</div>
+      <div class="lc-mbody" data-tab="${cur}">${cur === 'zug' ? zugHtml() : cur === 'tools' ? toolsHtml() : logHtml()}${T && cur === 'zug' ? tourHtml() : ''}</div>
       <div class="lc-foot"><button type="button" data-m="home">${icon('home', 16)}${t('life.menu.home')}</button>
-        <button type="button" class="danger" data-m="end">${icon('flag', 16)}${t('life.menu.end')}</button></div>`;
+        ${T ? html`<button type="button" data-m="tour" data-testid="tn-menu-tournament">${icon('crown', 16)}${t('tournament.counter.toTournament')}</button>` : html`<button type="button" class="danger" data-m="end">${icon('flag', 16)}${t('life.menu.end')}</button>`}</div>`;
     sheet(t('life.menu.title'), html`<div class="su-sheet lc-menu" data-sheet="menu">${body()}</div>`, (sh, close) => {
       const box = $('[data-sheet="menu"]', sh);
       const repaint = () => { if (box.isConnected) mount(box, body()); };
@@ -655,6 +689,10 @@ export default async function life(el, { params, isStale }) {
         const m = b.dataset.m;
         if (m === 'tab') { cur = b.dataset.t; repaint(); return; }
         if (m === 'home') { close(); go('/start'); return; }
+        if (T && m === 'tour') { close(); T.toTournament(); return; }
+        if (T && m === 'concede') { close(); doAct({ type: 'eliminate', target: b.dataset.pid, by: null, at: Date.now() }); return; }
+        if (T && m === 'draw') { close(); restartTour(T.newGame(s.first)); toast(t('tournament.counter.drawDone')); return; }
+        if (T && m === 'tour-end') { close(); openEnd(); return; }
         if (m === 'end') { close(); openEnd(); return; }
         if (m === 'endturn') { doAct({ type: 'endTurn', at: Date.now() }); repaint(); return; }
         if (m === 'dn') { doAct({ type: 'global', key: 'daynight', value: b.dataset.v || null }); repaint(); return; }
@@ -707,14 +745,14 @@ export default async function life(el, { params, isStale }) {
     };
     const body = () => {
       const p = pl(mid);
-      const pins = Array.isArray(d?.counter_pins) ? d.counter_pins : DEFAULT_PINS;
-      const { top, rest } = counterRows(p, { partner: p.partner, pins, max: MAX });
+      const pins = T ? TOUR_PINS : Array.isArray(d?.counter_pins) ? d.counter_pins : DEFAULT_PINS;
+      const { top, rest } = counterRows(p, { partner: p.partner, pins, max: MAX, omit: T ? TOUR_OMIT : [] });
       const row = (r) => {
         const lb = label(r.key, p);
         const hint = r.key === 'tax' || r.key === 'tax2' ? (r.value ? t('life.counters.taxCost', { n: 2 * r.value }) : t('life.counters.taxHint')) : '';
         const lim = r.max != null && r.max < 999 ? r.max : null;
-        return html`<div class="lc-ctr" data-key="${r.key}">
-          <button type="button" class="lc-pin" data-c="pin" data-k="${r.pin}" aria-pressed="${String(r.pinned)}" aria-label="${t(r.pinned ? 'life.counters.unpin' : 'life.counters.pin', { label: lb })}">${icon(r.pinned ? 'pushPinFill' : 'pushPin', 18)}</button>
+        return html`<div class="lc-ctr${T ? ' no-pin' : ''}" data-key="${r.key}">
+          ${T ? '' : html`<button type="button" class="lc-pin" data-c="pin" data-k="${r.pin}" aria-pressed="${String(r.pinned)}" aria-label="${t(r.pinned ? 'life.counters.unpin' : 'life.counters.pin', { label: lb })}">${icon(r.pinned ? 'pushPinFill' : 'pushPin', 18)}</button>`}
           <span class="lab">${icon(CTR_ICON[r.key] || 'star', 18)}<span><b>${lb}</b>${hint ? html`<small>${hint}</small>` : ''}</span></span>
           <div class="lc-stepper"><button type="button" data-c="step" data-k="${r.key}" data-v="-1" aria-label="${t('life.counters.less', { label: lb })}">${icon('minus', 18)}</button>
             <span class="lc-val num ${lim != null && r.value >= lim ? 'dead' : r.value ? 'hot' : ''}" data-val>${r.value}${lim != null ? html`<small>/${lim}</small>` : ''}</span>
@@ -774,6 +812,7 @@ export default async function life(el, { params, isStale }) {
   // ---------- Spiel beenden (E4: werten oder verwerfen)
   /** @param {{ pick?: string|null, wc?: string|null }} [keep] Wahl aus dem vorigen Fenster (Neuaufbau nach Fremdereignis) */
   function openEnd(keep = {}) {
+    if (T) { openTourEnd(); return; } // Turnier: „Partie eintragen?“ statt Commander-Wertung
     if (sheetOpen() || stopped) return;
     const starWin = s.star && s.finished ? s.players.find((p) => !p.out && p.place === 1) : null; // P16
     // P17: Sieger wählbar, solange das Spiel nicht entschieden ist (Kombo, Alternativsieg, Aufgabe …)
@@ -835,6 +874,61 @@ export default async function life(el, { params, isStale }) {
         });
       });
     });
+  }
+
+  // ---------- Turnier (T3): Partie-Ende, nächste Partie
+  /** „Partie an <Name> eintragen?“ [Eintragen] [Rückgängig, weiterspielen]; beide raus ⇒ Unentschieden, neu spielen. */
+  function openTourEnd() {
+    if (sheetOpen() || stopped || !s.finished) return;
+    const win = s.players.find((p) => !p.out && p.place === 1) || null;
+    const lost = s.players.find((p) => p.out) || null;
+    // Sieger selbst tödlich (sein K.O. wurde abgebrochen, dann fiel der andere): beide raus ⇒ zählt nicht
+    const draw = !win || isLethal(win);
+    const why = !lost ? ''
+      : lost.life <= 0 ? t('tournament.counter.lostLife', { name: nm(lost.id), n: lost.life })
+        : lost.poison >= POISON_MAX ? t('tournament.counter.lostPoison', { name: nm(lost.id), n: lost.poison })
+          : t('tournament.counter.lostGaveUp', { name: nm(lost.id) });
+    const title = draw ? t('tournament.counter.bothZero') : t('tournament.counter.enterQ', { name: nm(win.id) });
+    const body = html`<div class="su-sh-head"><span class="t"><h3>${title}</h3><small>${draw ? t('tournament.counter.bothZeroSub') : why}</small></span></div>
+      ${draw
+    ? html`<button type="button" class="btn" data-e="draw" data-testid="tn-draw-end">${icon('arrowCounterClockwise', 18)}${t('tournament.counter.draw')}</button>`
+    : html`<button type="button" class="btn" data-e="enter" data-testid="tn-enter">${icon('trophy', 18)}${t('tournament.counter.enter')}</button>`}
+      <button type="button" class="btn soft" data-e="undo" data-testid="tn-undo">${icon('arrowCounterClockwise', 18)}${t('tournament.counter.undoKeep')}</button>`;
+    sheet(title, html`<div class="su-sheet lc-end" data-sheet="end" data-testid="tn-game-end">${body}</div>`, (sh, close) => {
+      sh.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-e]');
+        if (!b || b.disabled) return;
+        const how = b.dataset.e;
+        if (how === 'undo') { close(); doAct({ type: 'undo' }); return; }
+        if (how === 'draw') { close(); restartTour(T.newGame(s.first)); toast(t('tournament.counter.drawDone')); return; }
+        if (!win) return;
+        const loserSeat = lost ? lost.seat : s.first; // Verlierer beginnt die nächste Partie
+        await busy(b, async () => {
+          const r = await T.report(win.id);
+          if (stopped) return;
+          if (r.kind === 'retry') return; // Netz: Fenster bleibt, Spielstand bleibt, erneut eintragen geht
+          close();
+          if (r.kind === 'done') { stop(); for (const w of document.querySelectorAll('.sheet-wrap')) w.remove(); T.done(); return; }
+          if (r.kind === 'next') { restartTour(T.newGame(loserSeat)); return; }
+          renderBoard(); // Konflikt: Spielstand bleibt, Match-Stand (Punkte) neu
+        });
+      });
+    });
+  }
+
+  /** Turnier: nächste Partie bzw. neu spielen im selben Brett (keine zweite Ansicht auf el). */
+  function restartTour(next) {
+    closeSheets();
+    koQueue.length = 0;
+    for (const dl of deltas.values()) { clearTimeout(dl.timer); timers.delete(dl.timer); }
+    deltas.clear();
+    for (const h of hits.values()) if (h.timer) { clearTimeout(h.timer); timers.delete(h.timer); }
+    hits.clear();
+    s = next;
+    startedAt = s.setup?.startedAt || Date.now();
+    endShown = s.finished;
+    rollRes = null;
+    renderBoard();
   }
 
   // ---------- Takt, Status, Aufräumen
@@ -920,7 +1014,7 @@ export default async function life(el, { params, isStale }) {
     if (remotePending) setTimeout(() => { if (!gesture) takePending(); }, 0);
   }
   const onNet = () => menu?.live();
-  const onHash = () => { if (!location.hash.startsWith(`#/spiel/${id}`)) stop(); };
+  const onHash = () => { if (!location.hash.startsWith(T ? T.hash : `#/spiel/${id}`)) stop(); };
   /** Nach langem Sperrbildschirm: Stand frisch laden (Realtime holt selbst nach, sobald der Kanal wieder steht). */
   function onVis() {
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
@@ -951,7 +1045,7 @@ export default async function life(el, { params, isStale }) {
   });
   window.addEventListener('resize', clearHub);
   // P3 (Entscheid 1): Intro nur auf dem Gerät, das gerade gestartet hat, solange nichts außer dem Startwurf geschah
-  const intro = introDue({ enabled: getPrefs().startIntro, mark: freshMark, now: Date.now(), status: g.game.status, finished: s.finished, events: s.events });
+  const intro = T ? null : introDue({ enabled: getPrefs().startIntro, mark: freshMark, now: Date.now(), status: g.game.status, finished: s.finished, events: s.events });
   /** Haltetipp (die ersten drei Spiele); mit Intro erst nach dessen Ende (Entscheid 2). true ⇒ Tipp gesetzt. */
   function startHoldTip() {
     const seen = lsGet(HOLD_TIP_KEY);
@@ -968,7 +1062,7 @@ export default async function life(el, { params, isStale }) {
 
   el.classList.add('lc-screen');
   mount(el, html`<div class="lc" data-game="${id}"></div>`);
-  attachAttack(el, { getState: () => s, onApply: doAct, name: nm, deck: deckOf, busy: () => koOpen || stopped });
+  attachAttack(el, { getState: () => s, onApply: doAct, name: nm, deck: deckOf, busy: () => koOpen || stopped, noCmd: !!T });
   el.addEventListener('pointerdown', (e) => { if (e.target.closest?.('.lc-field')) gesture = true; });
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
