@@ -332,6 +332,13 @@ export default async function turnierE2e({ browser, base: BASE }) {
     await knockTop(PA);
     ok('Risiko beide auf 0: nur „Unentschieden, neu spielen“, kein Eintragen', await PA.locator('[data-testid="tn-draw-end"]').count() === 1
       && await PA.locator('[data-testid="tn-enter"]').count() === 0, await text(PA, '[data-testid="tn-game-end"]'));
+    // Review T3: Fenster weggewischt ⇒ der Menü-Eintrag nennt denselben Stand („Beide auf 0“), nicht „Partie an … eintragen“
+    await closeSheet(PA);
+    await menuOpen(PA, 'zug');
+    const bothTxt = await text(PA, '[data-testid="tn-enter-open"]');
+    ok('Risiko beide auf 0: Menü-Eintrag „Beide auf 0“, öffnet das Fenster wieder', bothTxt.includes('Beide auf 0') && !bothTxt.includes('eintragen'), bothTxt);
+    await PA.click('[data-testid="tn-enter-open"]');
+    await PA.waitForSelector('[data-testid="tn-draw-end"]');
     await PA.click('[data-testid="tn-draw-end"]');
     await noSheet(PA);
     const m1d = (await tdata(PA, tid)).matches.find((m) => m.id === mid);

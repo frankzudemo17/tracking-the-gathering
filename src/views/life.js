@@ -656,7 +656,8 @@ export default async function life(el, { params, isStale }, { tour: T = null } =
 
   /** Turnier: Partie aufgeben (je Spieler, eigenes Feld zuerst), neu spielen; nach Partie-Ende stattdessen „eintragen“. */
   function tourHtml() {
-    const win = s.finished ? s.players.find((p) => !p.out && p.place === 1) : null;
+    // Sieger selbst tödlich ⇒ „Beide auf 0“ wie im Fenster (openTourEnd), nicht „Partie an … eintragen“
+    const win = s.finished ? s.players.find((p) => !p.out && p.place === 1 && !isLethal(p)) : null;
     return html`<div class="lc-msec lc-tour"><span class="su-eyebrow">${t('tournament.counter.game')}</span>
       ${s.finished
     ? html`<button type="button" class="lc-optrow" data-m="tour-end" data-testid="tn-enter-open">${icon('trophy', 18)}<span class="grow">${win ? t('tournament.counter.enterOpen', { name: nm(win.id) }) : t('tournament.counter.bothZero')}</span>${icon('chevRight', 16)}</button>`
