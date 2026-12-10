@@ -169,8 +169,12 @@ export default async function setup(el, { isStale }) {
       <span class="who"><b>${name(id)}</b>${startsHere ? html`<small>${icon('diceFive', 13)}${t('setup.starts')}</small>` : ''}</span>${deckUi}</div>`;
   }
 
+  // Sitzplan erst ab 2 Spielern; die Einblende-Animation nur beim Wechsel von < 2 auf ≥ 2 (nicht bei jedem Neuzeichnen)
+  let seatsShown = s.sel.length >= 2;
   function view() {
     const n = s.sel.length;
+    const reveal = n >= 2 && !seatsShown;
+    seatsShown = n >= 2;
     const why = reason();
     const noDecks = decksRaw.length === 0;
     const hint = s.life === 40 ? t('setup.lifeHint.std') : s.life < 40 ? t('setup.lifeHint.fast') : t('setup.lifeHint.long');
@@ -185,9 +189,9 @@ export default async function setup(el, { isStale }) {
         ${chipsHtml()}
         ${members.length < 2 ? html`<p class="su-note">${icon('warn', 16)}<span>${t('setup.onlyOne')}</span></p>` : ''}</section>
 
-      <section class="su-sec"><div class="su-sec-head"><span class="su-eyebrow">${t('setup.seats')}</span><span class="su-mu">${n >= 2 ? swapHint : ''}</span></div>
+      ${n >= 2 ? html`<section class="su-sec ${reveal ? 'su-seats-in' : ''}"><div class="su-sec-head"><span class="su-eyebrow">${t('setup.seats')}</span><span class="su-mu">${swapHint}</span></div>
         <div class="su-layouts">${LAYOUTS.map((k) => html`<button type="button" class="su-pill" data-act="layout" data-l="${k}" aria-pressed="${String(s.layout === k)}">${t(`setup.layouts.${k}`)}</button>`)}</div>
-        ${seatsHtml()}</section>
+        ${seatsHtml()}</section>` : ''}
       ${n === STAR_PLAYERS ? starHtml() : ''}
 
       <section class="su-sec"><span class="su-eyebrow">${t('setup.decks')}</span>
