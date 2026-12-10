@@ -23,12 +23,13 @@ export const DEFAULT_PINS = ['poison', 'tax'];
  * Zeilen des Zähler-Sheets. `tax2` nur bei Partner. Pin-Schlüssel: `tax2` hängt an `tax`
  * (wie im Mockup), alle anderen an sich selbst. Oben: angepinnt oder Wert > 0 (Werte > 0 zuerst),
  * Rest unter „Weitere Zähler“. `max` je Zähler kommt von außen (Engine-Konstanten).
+ * `omit`: Zähler, die gar nicht erscheinen (Turniermodus T3: Commander-Steuer).
  * @returns {{ top: object[], rest: object[] }}
  */
-export function counterRows(player, { partner = false, pins = DEFAULT_PINS, max = {} } = {}) {
+export function counterRows(player, { partner = false, pins = DEFAULT_PINS, max = {}, omit = [] } = {}) {
   const pinned = new Set(Array.isArray(pins) ? pins : DEFAULT_PINS);
   const rows = COUNTER_KEYS
-    .filter((k) => k !== 'tax2' || partner)
+    .filter((k) => (k !== 'tax2' || partner) && !omit.includes(k))
     .map((k) => {
       const pin = k === 'tax2' ? 'tax' : k;
       return { key: k, pin, value: Number(player?.[k]) || 0, max: max[k] ?? null, pinned: pinned.has(pin) };

@@ -1,5 +1,5 @@
 // Spec T2 (Welle ttg-turnier): reine Anzeige-Helfer des Turniermodus (src/views/tournament-ui.js) — Empfehlung und
-// Schätzung beim Anlegen, Phase-Text, „Danach offen“-Kürzung, Podest bei geteilten Plätzen, Profilzeile, Leben je Match.
+// Schätzung beim Anlegen, Phase-Text, „Danach offen“-Kürzung, Podest bei geteilten Plätzen, Profilzeile (Leben je Match seit T3: tests/unit/turnier-zaehler.test.mjs).
 // Jeder Fall lädt das Modul selbst per import() ⇒ ohne die Datei rot (Gegenprobe am Start-main).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -220,19 +220,6 @@ test('Tabelle: „kommt weiter“ erst nach fertiger Vorrunde', async () => {
   const [tab] = tables(cfg, players, matches);
   assert.equal(tab.adv, 2);
   assert.equal(tab.rows.length, 3);
-});
-
-test('Leben je Match: übersteht Neuladen, gilt nur für dieselbe Partie', async () => {
-  const { readLives, writeLives, clearLives, START_LIFE } = await ui();
-  const mem = new Map();
-  const store = /** @type {any} */ ({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) });
-  assert.deepEqual(readLives(store, 'm1', 0), { a: START_LIFE, b: START_LIFE });
-  writeLives(store, 'm1', 1, { a: 14, b: 9 });
-  assert.deepEqual(readLives(store, 'm1', 1), { a: 14, b: 9 });
-  assert.deepEqual(readLives(store, 'm1', 2), { a: 20, b: 20 });
-  clearLives(store, 'm1');
-  assert.deepEqual(readLives(store, 'm1', 1), { a: 20, b: 20 });
-  assert.deepEqual(readLives(null, 'm1', 0), { a: 20, b: 20 });
 });
 
 test('Fehlercodes der RPCs sind übersetzt (DE und EN), Unbekanntes ⇒ null', async () => {

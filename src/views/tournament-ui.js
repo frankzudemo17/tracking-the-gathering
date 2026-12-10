@@ -8,7 +8,6 @@ import {
   recommend, validateConfig, splitGroups, swissMaxRounds, winsNeeded, standings, placements, BEST_OF,
 } from '../game/tournament.js';
 
-export const START_LIFE = 20;
 export const MAX_NEXT = 3;
 
 const FIN = new Set(['done', 'bye']);
@@ -416,31 +415,6 @@ export function podiumRest(/** @type {Array<{ member: string, place: number }>} 
 export function profileLine(/** @type {{ played: number, won: number } | null | undefined} */ s) {
   if (!s || !s.played) return null;
   return t(`tournament.profile.line.${s.won === 1 ? 'one' : 'many'}`, { won: s.won, played: s.played });
-}
-
-// ---------------------------------------------------------------- Zähler: Leben je Match (sessionStorage)
-
-export const livesKey = (/** @type {string} */ id) => `ttg.tn.lives.${id}`;
-
-/**
- * Leben eines Matches aus dem Speicher — nur, wenn sie zur selben Partie gehören (`played` = bisher eingetragene
- * Partien); sonst Startleben.
- * @param {Storage|null} store @param {string} id @param {number} played
- */
-export function readLives(store, id, played) {
-  try {
-    const o = JSON.parse(store?.getItem(livesKey(id)) || 'null');
-    if (o && o.g === played && Number.isFinite(o.a) && Number.isFinite(o.b)) return { a: o.a, b: o.b };
-  } catch { /* privat oder kaputt */ }
-  return { a: START_LIFE, b: START_LIFE };
-}
-/** @param {Storage|null} store @param {string} id @param {number} played @param {{ a: number, b: number }} lives */
-export function writeLives(store, id, played, lives) {
-  try { store?.setItem(livesKey(id), JSON.stringify({ g: played, a: lives.a, b: lives.b })); } catch { /* privat */ }
-}
-/** @param {Storage|null} store @param {string} id */
-export function clearLives(store, id) {
-  try { store?.removeItem(livesKey(id)); } catch { /* privat */ }
 }
 
 /** Fehlertext eines Turnier-RPCs (Maschinenkürzel), sonst null (dann allgemeiner Fehlertext). */
