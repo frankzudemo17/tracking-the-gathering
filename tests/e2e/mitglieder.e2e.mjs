@@ -163,8 +163,8 @@ export default async function mitgliederE2e({ browser, base: BASE }) {
     await R.waitForSelector('.prof-head .chip.removed');
     const row = (await get('a', `members?select=removed_at&id=eq.${mo.id}`))[0];
     await R.goto(BASE + '#/spiel-neu');
-    await R.waitForSelector('.su-chips');
-    const chips = await R.textContent('.su-chips');
+    await R.waitForSelector('.su-who');
+    const chips = await R.textContent('.su-who');
     await R.goto(BASE + '#/partie/' + g.id);
     await R.waitForTimeout(1500);
     const detail = await R.textContent('main, #app, body');
@@ -178,8 +178,8 @@ export default async function mitgliederE2e({ browser, base: BASE }) {
     await R.click(`[data-act="restore"][data-id="${mo.id}"]`);
     await R.waitForTimeout(1200);
     await R.goto(BASE + '#/spiel-neu');
-    await R.waitForSelector('.su-chips');
-    ok(REAL[2], /Mo Test/.test(await R.textContent('.su-chips')));
+    await R.waitForSelector('.su-who');
+    ok(REAL[2], /Mo Test/.test(await R.textContent('.su-who')));
   }
 
   for (const [n, p] of [['MA', M], ['MS', S], ['ML', L]]) {
