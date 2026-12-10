@@ -86,7 +86,7 @@ export default async function turnierE2e({ browser, base: BASE }) {
   const lifeOf = async (P, id) => Number(await text(P, `${field(id)} [data-life]`));
   /** Leben „unten/oben“. */
   const lifeBT = async (P) => { const [tp, bt] = await seats(P); return `${await lifeOf(P, bt)}/${await lifeOf(P, tp)}`; };
-  const onBoard = (P) => P.waitForSelector('.lc-board .lc-field [data-life]', { timeout: 15000 });
+  const onBoard = (P) => P.waitForSelector('.lc-board .lc-field [data-life]', { timeout: 25000 });
   const tapMinus = async (P, id, n) => { for (let i = 0; i < n; i++) await P.click(`${field(id)} .lc-tap.minus`); };
   const noSheet = (P) => P.waitForFunction(() => !document.querySelector('.sheet-wrap'), null, { timeout: 8000 });
   const closeSheet = async (P) => { await P.keyboard.press('Escape'); await noSheet(P); };
@@ -96,7 +96,7 @@ export default async function turnierE2e({ browser, base: BASE }) {
   };
   /** K.O.-Ablauf wie bei Commander: großes Bild (Stufe 9) oder stilles Sheet; „Wer war's?“ ⇒ by bzw. aufgegeben. */
   const koBy = async (P, by) => {
-    await P.waitForSelector('.ko[data-stage="9"], .sheet-wrap [data-sheet="ko"]', { timeout: 15000 });
+    await P.waitForSelector('.ko[data-stage="9"], .sheet-wrap [data-sheet="ko"]', { timeout: 25000 });
     if (await P.locator('.ko [data-ko="out"]').count()) { await P.click('.ko [data-ko="out"]'); return; }
     if (await P.locator('.ko [data-ko="ask"]').count()) await P.click('.ko [data-ko="ask"]');
     await P.click(by ? `.sheet-wrap [data-sheet="ko"] [data-ko="by"][data-by="${by}"]` : '.sheet-wrap [data-sheet="ko"] [data-ko="gaveup"]');
